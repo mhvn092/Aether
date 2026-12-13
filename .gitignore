@@ -1,0 +1,36 @@
+# Executables & build artifacts
+*.exe
+*.dll
+*.pdb
+target/
+dist/
+build/
+
+# OS & editor
+.DS_Store
+Thumbs.db
+*.log
+
+# Python virtualenvs & caches
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Unreal Engine generated / cache directories
+**/Intermediate/
+**/Saved/
+**/DerivedDataCache/
+**/Binaries/Win64/*.pdb
+
+# Large media, AI weights & local asset drops
+*.exr
+*.mkv
+*.mp4
+*.wav
+*.safetensors
+*.ckpt
+*.onnx
+*.pt
+*.glb
+*.fbx
