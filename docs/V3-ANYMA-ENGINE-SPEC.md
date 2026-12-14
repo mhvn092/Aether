@@ -1,258 +1,182 @@
-# AETHER v3 — Multi-Engine Live Audio-Visual Concert Architecture
+# AETHER v3 — Festival-Grade Rust Audio-Visual Concert Architecture
 
-> **Status:** Architecture & Build Specification (Post-`v2-archive-checkpoint`, commit `afb9571`)  
-> **Hardware Target:** NVIDIA GeForce RTX 3080 (12 GB VRAM) · Intel Core i5-13400 · 31.8 GB RAM · Windows 10/11  
-> **Core Principle:** Keep the proven real-time audio/song-attachment brain (`ear`, `clock`, `context`, `gfx`), archive the static v2 renderer/planner bloat to `_archive/v2/`, and rebuild around **4 continuously kinetic, Anyma-caliber visual engines** driven by one unified 120 Hz `AetherBus`.
-
----
-
-## 1. v2 Post-Mortem & The 5 Iron Rules of v3
-
-### Why v2 Failed Visually
-1. **Fake UE5 integration:** The runtime did not run UE5 live. It played a static 4-second looping video plate (`120` frames @ `30 fps`) over a procedural fallback built from Go-generated primitive boxes, capsules, and diamonds.
-2. **Over-engineered control plane, under-built pixels:** Thousands of lines of YAML schemas, SQLite Vault leases, ShowBible/ShowScript planners, and 10-phase abstractions surrounded a single repetitive monolith scene that looked boring within 2 seconds.
-3. **Lack of continuous kinetic motion:** No real-time GPU particle vortices, no dynamic camera choreography across diverse worlds, no real-time raymarched megastructures or fluid physics, and no live generative AI visual transitions.
-
-### The 5 Iron Rules of v3
-1. **Visuals-First:** Every milestone must look arresting at 60–120 FPS in a real-time window before adding metadata, presets, or tooling.
-2. **Zero Static-Loop Boredom:** No looping 4-second video plates as a "world". Every active frame must have continuous simulation (GPU particle advection, volumetric beam sweeps, moving cameras, shader morphing, or live latent-space diffusion).
-3. **Real 3D Assets + True GPU Simulations:** Use real sculpted `.glb`/`.fbx` heroes, real UE 5.8.4 Lumen/Niagara/Volumetric Fog, and real compute-shader fluid/particle/raymarch systems—never primitive Go-built boxes.
-4. **One Clean 120 Hz Audio Bus (`AetherBus`):** Decouple song detection, WASAPI audio capture, and beat tracking (`aether-brain`) completely from rendering so all 4 visual engines subscribe to the same live stream over UDP/WebSocket.
-5. **The 60-Second Wow Gate:** Every visual world must pass a 60-second live playback watch test—camera angles, lighting energy, geometry, and motion must evolve noticeably on drops, breaks, and track switches.
+> **Status:** Production Architecture & Build Specification (v3.2 — Booth-Hardened Rust + AOV Relighting)  
+> **Deployment Modes:** Booth-Connected Laptop (RTX 3060/4060+ `6–8 GB`) · Studio Rig (RTX 3080 `12 GB` · i5-13400 · 32 GB RAM)  
+> **Core Principle:** Pure **Rust** zero-GC 120 Hz core + **Offline Track Prep (`aether prep`)** + **Baked 4K60 AOV Relighting Stems (`HEVC All-Intra`, Beauty + Depth + Normal/Emissive)** + **Offline-Retargeted Native-4K Void Heroes** + **`N+1` Preloader**.
 
 ---
 
-## 2. Exact Keep vs. Archive Inventory
+## 1. Post-Mortem & The 6 Festival Iron Rules
 
-When Milestone 0 begins, nothing is lost—`v2-archive-checkpoint` is tagged in Git (`afb9571`), and non-reused v2 directories move into `_archive/v2/`.
+### Why Both v2 and the First v3 Draft Would Fail in a Real Booth
+1. **Live Guesswork vs. Booth-Laptop Lookahead:** Waiting for WASAPI audio + window-title scraping fails to predict drops 2–4 bars ahead, and firing `HTDemucs` on the GPU mid-set causes instant frame drops or VRAM OOM crashes. Because **your laptop is in the booth playing the tracks**, we can pre-analyze every track offline (`aether prep`) into deterministic `.aethermeta` sidecars.
+2. **Go GC & CGO Friction:** Go is fine for simple FFT math, but Go's garbage collector and CGO boundary (`wgpu`/Spout2/WinRT) introduce unpredictable frame-pacing micro-stutter at 120 Hz. Moving to a **single Rust Cargo workspace** eliminates GC pauses and unifies audio, preloading, and GPU rendering.
+3. **Heavy Full-Scene Real-Time 3D on Modest GPUs:** Trying to run 32 volumetric `SpotLight`s + Lumen mirror GI + 1M Niagara particles live at 1440p/4K tanks mid-range or laptop GPUs to 20–35 FPS. Placing **curated `.glb`/`.fbx` heroes in a pitch-black `#000000` void** (or pre-baking heavy renders into 4K60 NVDEC/HAP stems) cuts GPU load by ~70% while looking vastly cleaner on giant LED walls.
+4. **Amateur Visual Traps Killed:**
+   - **No 4-bar MTV camera cuts:** Replaced with locked forced-perspective stage framing (slow 16–32 bar drift) so the LED wall reads as a physical architectural portal.
+   - **No `512×512` live StreamDiffusion soup:** Replaced with crisp offline-baked 4K60 AI/CGI stems + real-time 120 FPS GPU particles/lasers.
+   - **No `256×256` MiDaS album-cover stretching:** Replaced with curated hero geometry and pre-baked depth/alpha stems.
+   - **No lifted grey blacks:** Hard **LED black-floor clamp (`#000000`)** prevents dark LED tiles from glowing as a grey rectangle behind the DJ.
 
-| Path / Package | Decision | Role in v3 |
+### The 6 Festival Iron Rules
+1. **Zero-Stutter 120 Hz Master Shield:** The Rust `wgpu` Master Compositor (`aether-stage`) **always** owns the stage output and runs at a locked 60/120 FPS. If a live 3D scene or video decoder stalls, it crossfades seamlessly to 120 FPS GPU particles/lasers—**never** flashing a Windows desktop.
+2. **Pre-Analyze & Pre-Bake Everything Possible:** Never run heavy ML (`HTDemucs`, `Beat This!`) or heavy path-tracing during a live set. Bake heavy sequences offline; stream live at `< 8%` GPU load via hardware NVDEC.
+3. **`N+1` Double-Buffered Song Preloading:** While Song `N` plays in Slot A, Song `N+1` (`.aethermeta`, hero buffers, animations, NVDEC decoder, shader PSOs) loads asynchronously into Slot B for **0.0 ms transition hitches**.
+4. **Void-First Forced Perspective:** Pitch-black `#000000` void + minimal wet-obsidian floor reflection + subtle analytical haze beams beat cluttered environments and make the hero feel 20 meters tall.
+5. **Native 4K Void + AOV Relighting (Skip `wgpu` DLSS FFI):** Do **not** jam C++ NVIDIA Streamline/DLSS into `wgpu-hal`—a void hero covers only 20–35% of pixels (fast natively at 4K or `1440p` + WGSL CAS), and temporal DLSS ghosts dark silhouettes against `#000000`. For heavy path-traced hero quality on laptop GPUs, bake **4K60 AOV passes (Beauty + Depth + Normal/Emissive)** offline and relight them live at 120 FPS in `wgpu`. (If UE5 is ever used optionally via Spout2, UE5 handles its own native DLSS plugin.)
+6. **Hardware-Safe Booth Control & Art Restraint:** Bind `Blackout`, `Strobe`, `Drop Trigger`, `Scene Lock`, `Master Dimmer`, **`Tap Tempo`, `Phase Nudge (<< / >>)`, and `LED_LATENCY_MS`** to physical MIDI/OSC controllers (e.g., APC40 / LaunchControl XL). Enforce strict duotone/monochrome palettes and cohesive hero curation—never rainbow RGB spam.
+
+---
+
+## 2. Why Rust Replaces Go & Unified Cargo Workspace
+
+| Subsystem | v3.0 (Go + Python + UE5) | v3.2 (Pure Rust Core + AOV Bakery) |
 |---|---|---|
-| `internal/ear/` (`capture.go`, `features.go`, `stft.go`, `tempo.go`, `metadata.go`, `media_windows.go`) | **KEEP** | Core of `aether-brain`: WASAPI loopback audio capture, 64-band log-mel FFT, kick/snare/hat/vocal onset envelopes, BPM/beat-phase tracking, WinRT GSMTC + WMP/Spotify/YouTube/VLC song attachment (with video-session filtering). |
-| `internal/clock/` (`clock.go`) | **KEEP** | Canonical `Features` + `Clock` (`BPM`, `Beat`, `BeatPhase`, `Bar`, `Phrase`, `Section`, `DropIn[3]`) snapshot structs. |
-| `internal/replay/` | **KEEP** | Deterministic `.wav` replay source for offline benchmarking and visual tuning without live system audio. |
-| `internal/context/` (`cover.go`, `oklab.go`, `tags.go`) | **KEEP** | Perceptual OKLab 6-color palette extraction, contrast/warmth metrics, and local/cover-art mood seeding. |
-| `gfx/` (`fetcher.go`, `artanalysis.go`) | **KEEP** | Automatic album artwork fetching & caching for the currently playing song. |
-| `scripts/get_media.ps1` | **KEEP** | PowerShell fallback media-session reader (GSMTC + WMP `SysListView32` + window-title scraper). |
-| `sidecars/ml/` (`server.py`, `E:\colossus-ml-venv`) | **KEEP** | CUDA PyTorch sidecar (`HTDemucs` 4-stem separation, `Beat This!` downbeat tracking, `MiDaS DPT_SwinV2_T_256` cover depth). |
-| `internal/room/` | **KEEP (Optional)** | WLED DDP room-lighting UDP bridge & OSC performer input listener. |
-| `internal/render/wgpu/` (legacy SDF + box monolith + plate ring) | **ARCHIVE** -> `_archive/v2/` | Replace with clean v3 `engines/gpu-synth/` (keeping only the DPI-aware Win32 window + AgX/blue-noise dither reference). |
-| `internal/artdir/`, `internal/director/`, `internal/studio/`, `internal/vault/`, `internal/show/`, `internal/frontier/` | **ARCHIVE** -> `_archive/v2/` | Over-engineered offline planning/SQLite/ShowBible layer; replaced by lightweight `brain` + `AetherBus` + Web DJ Deck. |
-| `cmd/`, `shows/`, `styles/`, `spikes/`, `studio_ue/`, `docs/plan/` | **ARCHIVE** -> `_archive/v2/` | v2 prototypes, YAML world clutter, and 4-second MRQ plate scripts. |
-
----
-
-## 3. High-Level System Architecture (`AETHER`)
-
-`aether-brain` runs as a lightweight standalone daemon/process capturing Windows audio and attached media metadata, broadcasting a 120 Hz state stream over `AetherBus` (local UDP for `< 1 ms` engine sync + WebSocket for the live Web DJ Deck). Any visual engine—or multiple engines blended via Spout2/WebGPU—connects immediately without restarting audio capture.
+| **Audio & DJ Sync** | Go WASAPI + WinRT `powershell` | Rust `cpal` (ASIO/WASAPI) + `realfft` + VirtualDJ OS2L / Mixxx / Ableton OSC / Built-in Deck + Tap/Nudge |
+| **Memory & Frame Pacing** | Go GC + CGO marshaling + JSON UDP | **Zero-GC Rust** + `Local\AetherBusSHM` Seqlock + fixed **512-byte `#[repr(C)]` `AetherBus`** |
+| **GPU Compositor & Synth** | Separate Go/Rust/UE5 windows | Single Rust **`wgpu`** Master Compositor (120 FPS particles, depth-occluded lasers, AOV relighting, Spout2) |
+| **Track Preloading** | None (on-change hitch + live ML) | Async **Tokio `Slot A / Slot B` Preloader** (2-deck blend + `N+1` staging + Hot-Cue safe) |
+| **AI & Heavy 3D** | Live 512px StreamDiffusion + Editor UE5 | Offline **AOV Bakery (`aether-forge`)** -> 4K60 `HEVC All-Intra` (Beauty+Depth+Normal/Emissive) + canonical `.glb` void heroes |
 
 ```mermaid
 flowchart TD
-    WASAPI["Windows Audio Loopback (WASAPI)"] --> Brain["aether-brain (Go)"]
-    Media["GSMTC / Spotify / YouTube / WMP / VLC"] --> Brain
-    Cover["Album Cover + OKLab Palette + MiDaS Depth"] --> Brain
-    ML["Optional CUDA Sidecar (HTDemucs + BeatThis)"] -.-> Brain
+    Prep["Offline Prep (Pre-Gig): aether prep + aether bake + Blender retarget"] --> Meta[".aethermeta (Downbeats, Drops, Stems, Palette, Mood)"]
+    Prep --> Stems["4K60 Baked AOV Stems (HEVC All-Intra B=0: Beauty + Depth + Normal/Emissive)"]
+    Assets["Curated Canonical .glb Hero Vault + Motion Clips"] --> Preloader
 
-    Brain -->|"UDP 120 Hz (127.0.0.1:9800)"| Bus["AetherBus Protocol"]
-    Brain <-->|"WebSocket + REST (:3000)"| Deck["Web DJ Control Deck"]
+    Booth["Booth Sync: Deck Telemetry (VDJ/Mixxx/Ableton/Built-In) + ASIO/WASAPI + LED Lead Offset"] --> Brain["aether-brain (Rust 120 Hz Zero-GC)"]
+    Meta --> Preloader["Deck A/B + N+1 Preloader (Tokio)"]
+    Stems --> Preloader
+    Brain -->|"512B Seqlock SHM (Local) / UDP :9800"| Compositor["aether-stage (Rust wgpu 120 Hz Master Shield)"]
+    Preloader -->|"Zero-Hitch Swap"| Compositor
 
-    Bus --> EngA["Engine A: UE 5.8.4 Live Concert Stage"]
-    Bus --> EngB["Engine B: Pure-GPU Generative Synth (120 FPS)"]
-    Bus --> EngC["Engine C: Hybrid AI Cinema + 2.5D Depth Deck"]
-    Assets["Engine D: Drop-In 3D Hero Assets (.glb/.fbx)"] --> EngA
-    Assets --> EngB
+    Hero["Live Void Hero Rig (Canonical .glb, Native 4K / 1440p+CAS)"] --> Compositor
+    Baked["NVDEC HEVC All-Intra AOV Relighting Pass"] -->|"Depth + Normal + Emissive"| Compositor
+    Synth["Pure-GPU 120 FPS Particles & Depth-Occluded Lasers"] --> Compositor
 
-    EngA -->|"Direct Display or Spout2 Texture"| Out["1440p / 4K Stage Output"]
-    EngB -->|"Direct Display or Spout2 Mixer"| Out
-    EngC -->|"Direct Display or Spout2 Texture"| Out
+    MIDI["MIDI / OSC Hardware (APC40 + Tap/Nudge) + Web Deck (:3000)"] --> Brain
+    Compositor -->|"4K60/120 Out (DP/HDMI / Spout2 to Resolume)"| Stage["Festival LED Wall / Club Screen"]
+    Brain -->|"Art-Net / sACN DMX"| Lights["Stage Moving Heads & Lasers"]
 ```
 
 ---
 
-## 4. The Unified Audio & Song-Attachment Brain (`brain/`)
+## 3. Booth Audio, Offline Track Prep & `AetherBus` Protocol
 
-### 4.1 Real-Time Audio Pipeline (`120 Hz` hop rate)
-- **Capture:** `internal/ear/capture.go` (WASAPI loopback on default Windows render endpoint, lock-free atomic snapshot swap).
-- **Spectral & Percussive Envelopes:**
-  - `64`-band log-mel spectrum (`Bands[64]`, normalized `0..1`).
-  - Sub-band transient detectors: `Kick` (`40–120 Hz`), `Snare` (`150–300 Hz` + `2–6 kHz`), `Hat` (`7–15 kHz`), `Vocal` (`300 Hz–3 kHz`).
-  - Spectral descriptors: `Loudness`, `Centroid`, `Flatness`, `Chroma[12]` (pitch classes for harmonic color shifts), `Silent`.
-- **Musical Clock & Drop Predictor:**
-  - Real-time BPM lock, `Beat` counter, `BeatPhase` (`0..1`), `Bar`, `BeatInBar` (`0..3`), `Phrase` (`8`-bar phrasing), `Section` (`Intro`, `Build`, `Drop`, `Break`, `Outro`), and `DropIn[3]` (1/2/4-bar buildup escalation signal).
-- **Optional Local File Lookahead (`sidecars/ml`):**
-  - When a local track path matches the active song, `HTDemucs` + `Beat This!` pre-computes exact downbeats and stem energy curves (`drums`, `bass`, `vocals`, `other`) in `< 50 s` on the RTX 3080.
+### 3.1 Pre-Gig Offline Analysis (`aether prep <playlist_dir>`)
+Because your laptop plays the set, every track is analyzed **before doors open** (`HTDemucs` 4-stem energy curves + `Beat This!` exact downbeats + structural drop/break detection + perceptual OKLab palette + mood tags). Output is saved alongside each audio file as `<track>.aethermeta` (compressed JSON/MessagePack, ~80 KB per track):
+- **Exact Musical Timeline:** `bpm`, sample-accurate `downbeat_samples[]`, `phrases[]` (`Intro`, `Build`, `Drop`, `Break`, `Outro`), and exact millisecond timestamps for every buildup (`drop_in_bars: 4 -> 2 -> 1 -> 0`).
+- **Pre-Baked 4-Stem Envelopes (120 Hz):** `drums`, `bass`, `vocals`, `other`—so visuals react cleanly to vocals or basslines even during dense mixes without live GPU ML overhead.
+- **Visual Direction Tag:** `mood` (`abyssal`, `brutalist`, `euphoric`, `industrial`), `palette_oklab`, suggested `hero_id`, and `motion_profile`.
 
-### 4.2 Live Song Attachment & Context Seeding
-- **Sources:** WinRT `GlobalSystemMediaTransportControls` (`200 ms` poll) + `scripts/get_media.ps1` fallback (`WMP`, `Spotify`, `Chrome/Edge/Firefox YouTube Music`, `Foobar2000`, `MusicBee`, `VLC`) with automatic video-file/player filtering (`Test-IsVideoMedia`).
-- **On Track Change Event:**
-  1. Resolve album artwork (`gfx/fetcher.go` + local tags/folder).
-  2. Extract 6-color perceptual OKLab palette (`primary`, `secondary`, `accent`, `warmth`, `contrast`, `luma`) via `internal/context/oklab.go`.
-  3. Generate a deterministic track visual seed + AI prompt descriptor (e.g., *"colossal chrome monoliths, abyssal bioluminescent fog, crimson volumetric lasers"* mapped from mood/palette/title).
-  4. Broadcast `TrackEvent` over `AetherBus` so active visual engines morph palettes, switch worlds, or regenerate AI scene themes seamlessly.
+### 3.2 Live Booth Sync Hierarchy, Non-Linear DJ Handling & Latency Compensation
+`aether-brain` (`crates/aether-brain/`) separates **full track/playhead telemetry** (required for `.aethermeta` drop lookahead) from **beat-only clock sync**:
+1. **Tier 1 — Deterministic Track + Playhead Telemetry (Full Lookahead):**
+   - **AETHER Built-In Dual-Deck Player**, **VirtualDJ** (official OS2L / plugin telemetry exposing Deck A/B filenames, millisecond playhead, and channel faders), **Mixxx** (open-source deck telemetry), **Ableton Live** (lightweight Max4Live OSC sender), or standalone **Pioneer Pro DJ Link (BeatLink)** on Ethernet CDJs.
+   - *Note:* **Ableton Link** and **Rekordbox Performance Mode** do *not* expose track identity or absolute playhead timestamps—they operate as Tier 2 beat-phase sync only.
+2. **Tier 2 — Beat-Only Clock Sync:** **Ableton Link** / MIDI Clock provides phase-locked BPM/Beat without `.aethermeta` lookahead.
+3. **Tier 3 — Real-Time ASIO / WASAPI Fallback + Manual Operator Override:** Zero-CGO Rust `cpal` + `realfft` 64-band log-mel spectrum + spectral flux onset detection (`Kick`, `Snare`, `Hat`, `Vocal`), paired with mandatory physical **MIDI Tap Tempo + Phase Nudge (`<<` / `>>`)** so an operator can fix any half-time/drift lock in `< 1 s`.
+4. **Non-Linear DJ State Machine:** Tracks **Deck A vs. Deck B fader dominance** during 32-bar overlapping transitions and continuously validates playhead monotonicity—if the DJ hits a **Hot Cue** or engages a **4-bar loop**, `drop_in_bars` re-evaluates immediately instead of firing a stale drop cue.
+5. **LED Latency Lead-Time Offset (`LED_LATENCY_MS`, `-150..+150 ms`):** Venue LED processors (Novastar/Brompton) plus swapchain buffers add `40–100 ms` of visual lag. In Tier 1 lookahead mode, `aether-brain` shifts `.aethermeta` timeline lookups early by `LED_LATENCY_MS` (dialed in at soundcheck) so drop strobes hit the eyes on the exact millisecond sub-bass hits the crowd.
 
-### 4.3 `AetherBus` Packet Schema (`udp://127.0.0.1:9800` + `ws://127.0.0.1:3000/ws`)
-Compact JSON (or 512-byte binary frame for zero-parse overhead in shaders/UE5):
+### 3.3 Zero-Copy `AetherBus` (`#[repr(C)]` 512-Byte Seqlock Frame)
+All live engines read the same `512`-byte cache-aligned binary frame over non-admin Windows shared memory (**`Local\AetherBusSHM`**, never `Global\` which requires `SeCreateGlobalPrivilege`) guarded by an **atomic Seqlock (`seq_lock: AtomicU64`, odd = write in progress, even = stable snapshot)** so readers never observe torn frames, plus localhost UDP (`127.0.0.1:9800`) for external tools:
 
-| Field Group | Fields | Rate |
+| Offset / Group | Fields | Rate |
 |---|---|---|
-| **Timing & Clock** | `seq`, `t_ms`, `bpm`, `beat`, `beat_phase`, `bar`, `beat_in_bar`, `phrase`, `bar_in_phrase`, `section`, `drop_in_1b`, `drop_in_2b` | `120 Hz` |
-| **Audio Envelopes** | `kick`, `snare`, `hat`, `vocal`, `bass`, `mid`, `treble`, `onset`, `loudness`, `centroid`, `flatness`, `silent`, `bands_16[16]`, `chroma[12]` | `120 Hz` |
-| **Song & Palette** | `track_id`, `artist`, `title`, `album`, `cover_path`, `palette_rgb[4][3]`, `accent_rgb[3]`, `warmth`, `ai_prompt` | On change + `2 Hz` heartbeat |
-| **Director / DJ State** | `active_engine` (`ue5`/`synth`/`ai`/`mix`), `world_id`, `camera_mode`, `energy_mul`, `strobe_armed`, `blackout`, `manual_overrides` | `120 Hz` / immediate |
+| **Seqlock & Clock** | `seq_lock: u64`, `t_ms: f64`, `led_latency_ms: f32`, `bpm: f32`, `beat: u32`, `beat_phase: f32`, `bar: u32`, `beat_in_bar: u8`, `phrase: u32`, `section: u8`, `drop_in_bars: f32` (`4.0 -> 0.0`) | `120 Hz` |
+| **Audio & Stems** | `kick`, `snare`, `hat`, `vocal`, `bass`, `mid`, `treble`, `loudness`, `centroid`, `flatness`, `stem_drums`, `stem_bass`, `stem_vocals`, `bands_16: [f32; 16]`, `chroma: [f32; 12]` | `120 Hz` |
+| **Track & Palette** | `deck_a_hash: u64`, `deck_b_hash: u64`, `deck_blend: f32`, `mood_id: u16`, `hero_id: u16`, `palette_rgb: [[f32; 3]; 4]`, `accent_rgb: [f32; 3]`, `warmth: f32` | On change + `2 Hz` |
+| **Booth Controls** | `active_layer_mask: u8`, `master_dimmer: f32`, `energy_mul: f32`, `strobe_armed: u8`, `blackout: u8`, `scene_lock: u8`, `cam_drift_speed: f32` | `120 Hz` / immediate |
 
 ---
 
-## 5. The 4 Visual Engines
+## 4. Deck-Aware `Slot A / Slot B` + `N+1` Song Preloader
 
-### Engine A — Live Unreal Engine 5.8.4 Native Concert Stage (`engines/ue5-stage/`)
-Runs **live in real time** inside Unreal Engine 5.8.4 (DX12 SM6, Lumen GI/Reflections, Nanite, Niagara GPU Simulation, Volumetric Fog)—never pre-baked 4-second video loops.
+To guarantee **zero frame drops during overlapping DJ transitions, Hot Cues, or last-second track swaps**—even on an 8 GB laptop GPU—AETHER never loads a hero mesh, animation clip, or 4K video decoder on the active render thread.
 
-- **Real-Time Communication Plugin / Bridge:**
-  - Use UE 5.8's native `OSC` / `RemoteControl` / Python `slate_post_tick` UDP socket (`127.0.0.1:9800`) OR a lightweight C++ `AetherLivePlugin` (`FUdpSocketReceiver` -> `UWorld` Actor/Niagara/MPC update on GameThread with zero Python GC hitch) driving:
-    - **Material Parameter Collection (`MPC_AetherAudio`):** `Kick`, `Snare`, `Hat`, `Vocal`, `Bass`, `BeatPhase`, `AccentColor`, `SecondaryColor`, `EmissiveGain`, `Dissolve`.
-    - **Niagara User Parameters (`NS_*`):** `SpawnRateMul`, `CurlStrength`, `VortexSpeed`, `AttractRadius`, `ExplodeImpulse`, `BeamColor`.
-- **Core UE5 Concert Subsystems:**
-  1. **Niagara GPU Particle Systems (500K–1M particles):**
-     - *Surface Disintegration:* Samples the active Hero mesh surface so the colossus fractures/dissolves into swirling glowing embers on breakdowns and snaps back together on Beat 1 of a Drop.
-     - *Atmosphere Dust & Ember Vortex:* Beat-turbulent GPU curl-noise field filling the cathedral air.
-  2. **Volumetric Concert Lighting Rig (16–32 DMX-Style Moving Heads):**
-     - `SpotLight` arrays with `volumetric_scattering_intensity` inside `ExponentialHeightFog` (`VolumetricFog = True`), sweeping pan/tilt curves synced to `Bar`/`Phrase` and snapping to strobe/blinder arrays on `Drop` transitions.
-     - **Dynamic Sky/Backdrop Swap:** Smooth transitions between Void Concert Black, High-Key Brutalist Horizon, and Bioluminescent Abyss.
-  3. **Multi-Camera Choreography Rig (`8` Dynamic `CineCameraActor` Rigs):**
-     - Automated `CameraRigDirector` cuts or blends on 4-bar / 8-bar musical boundaries: *Low-Angle Hero Reveal*, *Orbital Sweeping Crane*, *Close-Up Visor/Material Macro*, *Crowd-POV Silhouette*, *Overhead Architectural God-View*, *Telephoto Moving-Head Silhouette*, *Tracking Dolly Fly-Through*, *Handheld Strobe Shake* (on drops).
-- **5 Distinct Live UE5 Concert Worlds (Switchable Live or Auto-Matched to Track):**
-  1. **Genesys Chrome Awakening:** Giant liquid-chrome cybernetic hero rising from a mirror-wet obsidian floor with rotating concentric laser halos and particle disintegration.
-  2. **Brutalist Sun Monolith:** Monumental sand-blasted concrete megastructures under a blinding amber desert sun, sweeping shadow shafts, and towering brass kinetic pendulums.
-  3. **Abyssal Bio-Cathedral:** Deep ocean/void gothic arches with glowing bioluminescent tendrils, pulsing jellyfish-like volumetric membranes, and rising spore streams.
-  4. **Cyber-Brutalist Rain Megacity:** Neon-soaked monolith canyon, wet-asphalt specular reflections, vertical light-blade billboards, and sweeping searchlights.
-  5. **Singularity Horizon:** Central black-hole accretion ring bending volumetric light shafts, orbiting fractured obsidian shards, and radial particle shockwaves.
-
----
-
-### Engine B — Pure-GPU Generative Synth (`engines/gpu-synth/`)
-Zero-UE-overhead, instant-boot (`< 0.5 s`), locked **120 FPS at 1440p/4K** TouchDesigner/Shadertoy-grade kinetic visual synth (built in Rust + `wgpu` or Go + `gogpu/wgpu` compute/render pipelines). Built for non-stop mathematical beauty and instantaneous response.
-
-- **4 Kinetic Generative Worlds:**
-  1. **2M-Particle Strange-Attractor & Curl-Noise Galaxy:**
-     - Compute shader updates `2,000,000` particles per frame (`pos`, `vel`, `age`, `hue`) along audio-morphed Thomas/Aizawa/Dadras strange attractors + 3D curl noise.
-     - Renders via atomic/additive HDR density splatting into `RGBA16F` + spatial bloom + spectral color ramp from `AetherBus` palette.
-  2. **Infinite Raymarched KIFS / Mandelbox Megastructure Flythrough:**
-     - Live camera flying continuously through an infinitely repeating alien cathedral/fractal megastructure (`KIFS` folding + metallic PBR reflections + ambient occlusion + volumetric fog scattering).
-     - Fractal fold angles, glowing seam veins, and camera roll/thrust modulate smoothly to `Vocal`/`Bass`/`BeatPhase`.
-  3. **GPU Navier-Stokes Fluid & Liquid-Mercury Morph Field:**
-     - 2D/3D ping-pong compute fluid solver (`advect`, `divergence`, `Jacobi pressure`, `vorticity confinement`) injected with beat-synced emitters + real-time iridescent thin-film normal shading (`liquid chrome / oil-slick`).
-  4. **Volumetric Strobe & Sacred Laser Portal Arena:**
-     - High-contrast concert lighting simulator: analytical volumetric cone shafts, 32 scanning laser planes, rotating sacred-geometry rings, and floor reflections—zero geometry bottlenecks, razor-sharp at 120 Hz.
-- **Unified HDR Finish Chain:** `RGBA16F` -> Jimenez 13-tap Karis Bloom -> AgX Tonemap -> Radial Chromatic Aberration (subtle, onset-coupled) -> 64×64 Blue-Noise Dither.
-
----
-
-### Engine C — Hybrid AI Generative Cinema (`engines/ai-cinema/`, RTX 3080 CUDA)
-Leverages `E:\colossus-ml-venv` (`torch 2.6.0+cu124`) and `E:\ComfyUI` to produce surreal Anyma-style generative imagery without static boredom.
-
-- **Mode C1 — Live Audio-Driven Diffusion Stream (`StreamDiffusion` / `SDXL-Turbo`):**
-  - Runs at `512×512` or `768×432` FP16 + TensorRT/torch.compile (`~15–25 FPS` live on RTX 3080, ~4.5 GB VRAM), upscaled via GPU Lanczos/CAS + frame-interpolated to display refresh.
-  - **Audio Coupling:**
-    - `Kick` & `Bass` inject controlled latent-space noise bursts + radial zoom/warp feedback between frames so imagery *breathes and mutates* on every beat.
-    - `TrackEvent` morphs text prompts seamlessly via prompt-travel / cross-attention blending (driven by track mood, genre tags, and OKLab palette).
-  - **Prerequisite Note:** Requires local weights (`SDXL-Turbo` or `SD1.5` + `StreamDiffusion` / `LCM-LoRA`) in `E:\ComfyUI\models\` or HuggingFace download access.
-- **Mode C2 — Drop-In AI Video Deck + Instant 2.5D Depth Diorama (Works 100% Offline Immediately):**
-  - **Cover-Comes-Alive 2.5D Diorama:** On every song change, `MiDaS DPT_SwinV2_T_256` (`~16 ms` on RTX 3080) turns the current album artwork into a displaced 3D parallax mesh + depth buffer, adding live camera orbit, breathing displacement, and depth-occluded concert lasers behind the cover subject.
-  - **Drop-In AI Video Loop Deck (`assets/cinema/`):** Drop any high-res AI-generated `.mp4`/`.mkv` clips (Runway, Kling, Sora, ComfyUI AnimateDiff/Wan); the deck beat-warps playback speed (`0.5×` on breaks -> `2.0×` reverse/forward scratch on drops), injects audio-reactive RGB split / strobe / bloom, and crossfades cleanly between clips every 8–16 bars.
-
----
-
-### Engine D — Drop-In 3D Hero & Performer Asset Rig (`assets/heroes/`)
-Turns any external 3D sculpture, robot, creature, or character into a stage-ready concert centerpiece in seconds—solving v2's "grey/white cylinder & mannequin" limitation.
-
-- **Supported Formats:** `.glb`, `.gltf`, `.fbx` (sourced from **Fab / Quixel Megascans**, **Sketchfab** CC0/free statues & mechs, **Mixamo** rigged dancers/characters, or **Meshy/Tripo/TRELLIS** AI-to-3D exports).
-- **Auto-Ingestion Pipeline (`tools/ingest_hero.py` + UE5 / GPU-Synth Loader):**
-  1. Scan `assets/heroes/*.glb|*.fbx` and inspect bounding box + skeletal rig.
-  2. Auto-normalize scale (e.g., `5.5 m` monumental hero height), pivot at feet `(0, 0, 0)`, and forward-facing orientation (`-X` toward main camera).
-  3. Generate hero metadata (`hero.json`: bounds, head/chest focal target height, animation clips, surface sample points for particle disintegration).
-  4. Bind to **6 One-Click Concert Material Presets**:
-     - `liquid_chrome` (mirror metallic `0.04` roughness)
-     - `cracked_marble_emissive` (statue stone with glowing audio-reactive fracture veins)
-     - `obsidian_glass` (dark refractive/specular silhouette)
-     - `holo_wireframe` (scanline + Fresnel edge hologram)
-     - `molten_foundry` (scorched iron + glowing orange-red inner heat)
-     - `iridescent_pearl` (thin-film color-shifting chrome)
-  5. **Drop-In Motion:** Automatically binds embedded skeletal animations (e.g. Mixamo dance/idle/awakening) or procedural breathing/levitation + Niagara surface particle emission.
-
----
-
-## 6. RTX 3080 12 GB VRAM & Composition Profiles
-
-Running all heavy GPU engines simultaneously at 4K would exceed 12 GB VRAM and starve frame pacing. `AETHER` defines **3 explicit execution profiles** selectable from the Web DJ Deck:
-
-| Profile | Active Engines | Estimated VRAM | Target FPS @ 1440p | Best Use Case |
-|---|---|---|---|---|
-| **Profile 1: UE5 Live Concert** | `aether-brain` + **Engine A (UE 5.8.4 Live)** + Engine D Heroes | `~5.0 – 6.8 GB` | `60 – 90 FPS` (Lumen + TSR) | Full 3D Anyma stage, Niagara particles, volumetric DMX beams, multi-cam cuts |
-| **Profile 2: Hyper-Kinetic Synth + AI** | `aether-brain` + **Engine B (GPU Synth)** + **Engine C (AI Cinema / Depth Diorama)** | `~4.8 – 6.5 GB` | `120 FPS` (Synth) + `20–30 FPS` (AI layer) | Instant-boot non-stop psychedelic/fractal/particle flow + surreal AI morphing |
-| **Profile 3: Live Dual-Deck Mixer (Spout2)** | `aether-brain` + **Engine B (120 FPS)** + **Engine C2 (Video/2.5D Deck)** + optional Engine A swap | `~3.5 – 7.5 GB` | `120 FPS` output | Seamless DJ A/B crossfading between fractals, 2M particles, AI cinema clips, and UE5 scenes |
-
-> **Spout2 / Shared Texture Mixing:** On Windows, UE 5.8.4 (via Spout-UE5 or NDI/window capture) and Engine B/C can share GPU textures at zero-copy DX12/Vulkan speed, allowing Engine B to overlay razor-sharp 120 FPS lasers/particles on top of Engine C AI video or composite live crossfades.
-
----
-
-## 7. Anti-Boredom Choreography & Live Web DJ Deck (`web-deck/`)
-
-### Hard Anti-Boredom Pacing Rules
-A visual show **never sits still for more than 4–8 bars**:
-1. **Continuous Kinetic Floor:** Even in calm intros, particles drift, volumetric haze rolls, and the camera executes slow crane/orbit motion (`> 0` velocity at all times).
-2. **4-Bar Camera Evolution:** Every `4` bars (`~8 s` at `120 BPM`), the camera smoothly transitions or cuts to a contrasting angle/focal length (`wide` -> `low hero` -> `orbital macro` -> `overhead`).
-3. **Drop Escalation & Impact:** When `DropIn` climbs during a build (`bars -2..0`), beams narrow, particles compress inward, and camera tightens; on **Beat 1 of the Drop**, strobe flash fires (capped at `<= 3 flashes/s` photosafety ceiling), particle vortex explodes outward, full beam fan opens, and camera switches to kinetic wide/sweep.
-4. **Track-Change World Shift:** Every new song transitions palette, lighting temperature, and (when in Auto-Show mode) cycles to a fresh world/scene so two songs back-to-back never look identical.
-
-### Live Web DJ Control Deck (`http://127.0.0.1:3000`) & Hotkeys
-Built as a sleek dark-mode React/vanilla WebSocket dashboard + keyboard shortcuts (`1–9`):
-- **Live Telemetry:** Currently attached song + album art + OKLab palette swatches, live BPM/Beat/Bar/Section indicator, 64-band spectrum & onset meters, GPU FPS/VRAM readout.
-- **Deck Controls:**
-  - Switch Engine/Profile (`UE5 Live`, `GPU Synth`, `AI Cinema`, `Dual Mixer`).
-  - Switch World (`1–5` keys) & Drop-In Hero (`assets/heroes/` selector + material preset picker `liquid_chrome`, `cracked_marble_emissive`, etc.).
-  - **Live Performance FX Pads:** `Drop Impact` trigger, `Particle Burst`, `Camera Cut Now`, `Blackout` (`B`), `Strobe Hold` (`Space`), `Laser Overdrive`, `Freeze/Lock World`, `AI Prompt Override` text box.
-
----
-
-## 8. Clean Target Repository Layout & 5-Milestone Execution Roadmap
-
-### Target Repository Layout
 ```text
-d:\rust visualizer\
-├── _archive/v2/                  # Archived v2 code (tagged v2-archive-checkpoint)
-├── brain/                        # Go unified audio + GSMTC/media + OKLab palette + AetherBus
-│   ├── cmd/aether-brain/         # Standalone 120 Hz audio brain + WebSocket/HTTP server
-│   ├── ear/                      # Kept WASAPI + FFT + tempo + WinRT/PS media attachment
-│   ├── clock/                    # Kept Features + Clock structs
-│   ├── context/                  # Kept CoverProfile + OKLab + artwork fetcher
-│   └── bus/                      # AetherBus UDP (127.0.0.1:9800) + WS (:3000) protocol
-├── engines/
-│   ├── gpu-synth/                # Engine B: 120 FPS Pure-GPU Synth (2M particles, KIFS, fluid, lasers)
-│   ├── ue5-stage/                # Engine A: Live UE 5.8.4 concert project, Niagara FX, DMX beams, multi-cam
-│   └── ai-cinema/                # Engine C: CUDA StreamDiffusion + 2.5D MiDaS cover diorama + video deck
-├── web-deck/                     # Browser DJ Control Deck UI (served at http://127.0.0.1:3000)
+[ ACTIVE: Slot A (Dominant Deck / Song N) ] ──▶ 120 FPS Render / NVDEC All-Intra (Zero Disk I/O)
+                                                      ▲
+                                                      │ Crossfade Driven by Deck Fader / 0.0 ms Swap
+                                                      ▼
+[ STAGING: Slot B (Cued Deck / Song N+1)  ] ◀── Cancellable Tokio Worker (GPU Upload <= 1.5 ms/frame)
+```
+
+1. **Cancellable `N+1` Preload:** As soon as a new track is loaded onto the cued DJ deck (or queued `Next Up`), a cancellable Tokio task reads its `.aethermeta` and stages its canonical `.glb` hero, motion clips, and/or baked AOV stem into Slot B. If the DJ changes their mind and loads a different track on Deck B, the in-flight task cancels cleanly without leaking VRAM.
+2. **Paced GPU Staging:** Textures, skinned vertex buffers, and NVDEC decoder contexts upload incrementally during idle frame slack (capped at `<= 1.5 ms` per frame) so Slot A never misses an 8.33 ms (`120 Hz`) deadline.
+3. **Fader-Driven Blend & Deferred Eviction:** During a 16–32 bar DJ mix, Slot A and Slot B crossfade smoothly (or swap atomically in `0.0 ms` on hard cuts). Once the outgoing deck drops below fader dominance, its VRAM slot is recycled asynchronously—keeping peak VRAM strictly bounded (`<= 2` active slots at any moment).
+
+---
+
+## 5. The Visual Pipeline: Void Heroes, Offline Retargeting & AOV Relighting Bakery
+
+### 5.1 Offline-Retargeted Void Heroes (`crates/aether-hero/`)
+Putting a single monumental hero inside a **pitch-black `#000000` void** (with only a subtle mirror-wet obsidian floor plane and analytical haze beams—no heavy city geometry or 32 real-time shadow lights) leaves 65–80% of pixels empty early-Z sky, cutting GPU cost by **~70%**:
+- **Zero Runtime Retargeting (`tools/ingest_hero.py` via Blender Python):** All `.fbx`/`.glb` cleanup, `5.5 m` scale normalization, foot-grounding `(0,0,0)`, and humanoid IK retargeting run **100% offline in Blender**. Every hero exports as a clean **`.glb` sharing one canonical skeleton**, so the Rust runtime loads uniform clips without reinventing a skeletal retargeter or parsing binary FBX.
+- **Native 4K Void Render (No `wgpu` DLSS FFI Wall):** Because a void hero touches only ~25–35% of screen pixels, forward PBR in Rust `wgpu` runs at **native `3840×2160` (`2.5–4.5 ms`)**—or `1440p` + 50-line WGSL CAS on 6 GB laptops—avoiding `wgpu-hal` Streamline C++ FFI fragility and temporal DLSS silhouette ghosting on `#000000`. *(Optional heavy UE5 Lumen stages run UE5's native DLSS plugin in a separate packaged executable via Spout2.)*
+- **Mood-Driven Concert Motion Library + Live Additive Layer:**
+  - Offline curated / AI text-to-motion clips (`IDLE_VOID`, `AWAKEN_REACH`, `BUILD_COIL`, `DROP_IMPACT`) play at **half- or quarter-time** (`speed = (bpm / 120.0) * 0.5`) for godlike weight.
+  - Real-time additive impulses pulse visor/vein emissives on `stem_vocals`, trigger subtle spine recoil on `kick`, and dissolve vertices into GPU embers on breakdowns (`< 1.2 ms` compute pass).
+- **Forced-Perspective Camera Rule:** Locked low-angle framing with ultra-slow 16–32 bar drift (`<= 0.15 m/s`)—never 4-bar TV cuts.
+
+### 5.2 Offline AOV Relighting Bakery (`aether-forge`) & Codec Spec
+For path-traced Anyma-grade visuals on modest laptop GPUs—without flat "pasted-on" pre-rendered video:
+1. **Bake Modular 8/16-Bar Loops + AOV Passes:** `aether bake` renders offline Blender Cycles / UE5 MRQ hero sequences at 4K60 and exports **Beauty + Depth + Normal/Emissive Mask** passes.
+2. **Instant-Seek Codec (`HEVC All-Intra`, `B=0` — Never Long-GOP or 500 MB/s HAP Alpha):**
+   - Encode 4K60 stems as **`HEVC All-Intra`** (or `GOP <= 15`, `B-frames = 0`, `~60–120 Mbps`) for hardware **NVDEC** decode (`< 8%` 3D shader load) with **zero keyframe stall** on beat-loops or Hot Cues.
+   - Pack **Depth + Normal + Emissive/Alpha matte** in a synchronized half-res sideband stream (or short modular HAP Q loops where needed), avoiding 4K60 HAP Alpha's `~400–650 MB/s` (`~2 TB/hr`) SSD bottleneck.
+3. **Live 120 Hz `wgpu` Relighting & Depth-Occluded Lasers (`< 1.5 ms/frame`):**
+   - **Depth Pass:** Real-time 120 FPS volumetric lasers and 2M particles pass physically *behind and in front of* the pre-rendered hero.
+   - **Normal Pass:** Live beat-synced moving rim-lights relight the hero's chrome/stone surfaces in real time.
+   - **Emissive Mask:** Pulses eyes, armor seams, and fracture veins directly on `stem_vocals` and kicks.
+
+### 5.3 `aether-stage`: 120 Hz `wgpu` Master Compositor, Crash Shield & Art Restraint
+- **Always-On 120 FPS Shield:** Composites Slot A/B (`AOV Relit Stem` or `Native Void Hero`) with 2M GPU curl-noise/attractor particles, analytical volumetric laser cones, Jimenez bloom, and a **hard `#000000` LED black-floor clamp**. If any decoder or external Spout2 feed stalls, pure 120 FPS GPU particles/lasers cover seamlessly—never flashing a desktop.
+- **Festival Art-Direction Guardrails:** Enforce strict **2-color / monochrome palettes** (e.g., obsidian + molten amber, void white + crimson), **5–8 cohesive sculpted heroes**, and dark negative-space breakdowns so drops hit maximally.
+
+---
+
+## 6. VRAM Budget, Booth Controls, Repo Layout & Roadmap
+
+### 6.1 Hardware Profiles (Laptop `6–8 GB` vs. Studio `12 GB`)
+| Profile | Render Path -> Output | Active Layers | Peak VRAM (Slot A + B) | Target FPS |
+|---|---|---|---|---|
+| **Laptop Safe (RTX 3060/4060)** | `4K HEVC All-Intra AOV` or `1440p+CAS Void` -> `4K` | AOV Relit Stem / Canonical `.glb` Hero + 500K Particles + Depth Lasers | `~3.8 – 5.2 GB` | `60 – 120 FPS` |
+| **Studio / Mainstage (RTX 3080 12 GB)** | `Native 4K Void` + `4K HEVC All-Intra AOV` | Canonical `.glb` Hero / AOV Relighting + 2M Particles + Depth Lasers + Spout2 | `~5.2 – 7.4 GB` | `120 FPS` locked |
+
+### 6.2 Booth Hardware & Lighting Integration
+- **Physical MIDI/OSC First (`midir` / `rosc`):** Bind `Blackout`, `Strobe Hold` (capped `<= 3 Hz` photosafe or operator-held), `Drop Impact`, `Scene Lock`, `Deck Blend`, `Master Dimmer`, **`Tap Tempo`, `Phase Nudge (<< / >>)`, and `LED_LATENCY_MS`** to an Akai APC40 / Novation LaunchControl XL. Web Deck (`http://127.0.0.1:3000`) serves strictly as secondary telemetry & cue monitor.
+- **Stage Output & DMX:** Direct fullscreen borderless/exclusive DisplayPort/HDMI **4K**, **Spout2** zero-copy feed into Resolume Arena for festival pixel-mapping, and **Art-Net / sACN DMX** output so virtual color palettes and drop strobes drive real moving heads & lasers.
+
+### 6.3 Target Repository Layout (`d:\Audio-Visualizer-V2\`)
+```text
+d:\Audio-Visualizer-V2\
+├── Cargo.toml                    # Rust workspace (zero-GC core)
+├── crates/
+│   ├── aether-bus/               # 512-byte #[repr(C)] Local\ SHM Seqlock + UDP binary state
+│   ├── aether-brain/             # cpal ASIO/WASAPI + realfft + VDJ/Mixxx/Ableton/Deck + LED offset + .aethermeta
+│   ├── aether-preloader/         # Cancellable Tokio Deck A/B + N+1 async asset & NVDEC preloader
+│   ├── aether-hero/              # Native 4K / 1440p+CAS void renderer, canonical .glb clips, ember dissolve
+│   └── aether-stage/             # 120 Hz wgpu Master Shield, AOV relighting, 2M particles, depth lasers, Spout2, Art-Net
+├── tools/
+│   ├── aether-prep/              # Offline Python/CUDA CLI: HTDemucs + BeatThis + OKLab -> .aethermeta
+│   ├── ingest_hero.py            # Offline Blender Python: .fbx/.glb cleanup + IK retarget -> canonical .glb
+│   └── aether-forge/             # Offline AOV bakery (Blender/UE5 -> 4K60 HEVC All-Intra Beauty+Depth+Normal/Emissive)
+├── web-deck/                     # Secondary telemetry & cue UI (http://127.0.0.1:3000)
 ├── assets/
-│   ├── heroes/                   # Drop-in .glb/.fbx 3D heroes + auto-ingested hero.json manifests
-│   └── cinema/                   # Drop-in 4K AI video clips for Mode C2 deck
-├── scripts/
-│   ├── get_media.ps1             # Kept media-session helper
-│   └── launch_aether.ps1         # Single launcher for brain + chosen engine profile + web deck
+│   ├── heroes/                   # Curated canonical .glb void statues & mechs
+│   ├── motions/                  # Mood-tagged canonical .glb clips (IDLE_VOID, AWAKEN_REACH, BUILD_COIL, DROP_IMPACT)
+│   └── stems/                    # Pre-baked 4K60 HEVC All-Intra (B=0) Beauty + AOV sideband loops
 └── docs/
     └── V3-ANYMA-ENGINE-SPEC.md   # This specification
 ```
 
-### 5-Milestone Execution Roadmap
-
-| Milestone | Scope & Deliverables | Concrete Verification Gate |
+### 6.4 5-Milestone Build Roadmap
+| Milestone | Deliverables | Concrete Verification Gate |
 |---|---|---|
-| **M0: Archive v2 & Launch `aether-brain`** | Move v2 clutter to `_archive/v2/`; stand up `brain/` (`ear` + `clock` + `context` + `gfx`) broadcasting `AetherBus` at 120 Hz over UDP `:9800` + WebSocket `:3000`; keep all existing `ear`/`clock`/`context` tests green. | `go test ./brain/...` passes; live `aether-brain` prints real-time BPM, Kick/Snare/Vocal envelopes, attached song title, and OKLab palette from active Spotify/YouTube/WMP playback. |
-| **M1: Engine B — Pure-GPU Generative Synth** | Build `engines/gpu-synth/` with all **4 instant-boot 120 FPS worlds** (2M-particle Strange Attractor Galaxy, Infinite KIFS Megastructure Flythrough, GPU Navier-Stokes Liquid Mercury Fluid, Volumetric Strobe/Laser Arena) + anti-boredom 4-bar camera/world sequencer + Jiminez bloom + AgX. | **Visual Wow Gate:** Capture 1440p screenshots + run live window at `120 FPS` (`<= 6.5 ms/frame` on RTX 3080) showing smooth transitions, zero blur, and dramatic drop bursts across all 4 worlds. |
-| **M2: Engine A — Live UE 5.8.4 Concert Stage + Engine D Hero Rig** | Build `engines/ue5-stage/` in UE 5.8.4 driven live via `AetherBus` UDP (`127.0.0.1:9800`): 500K+ Niagara GPU particle disintegration/vortex, 16+ volumetric moving-head beams + fog, 8 dynamic `CineCamera` rigs, 5 live worlds, and `tools/ingest_hero.py` for `.glb`/`.fbx` heroes + 6 material presets. | Live UE 5.8.4 viewport (`1440p`, `>= 60 FPS`) responds instantaneously (`< 20 ms` latency) to live music drops, swaps cameras every 4–8 bars, disintegrates a dropped-in `.glb` statue into Niagara particles on breaks, and snaps back on drops. |
-| **M3: Engine C — Hybrid AI Cinema & 2.5D Diorama** | Build `engines/ai-cinema/` (Python CUDA): Mode C2 Cover-Comes-Alive 2.5D MiDaS depth diorama + beat-warped AI video loop deck (100% offline), plus Mode C1 live StreamDiffusion/SDXL-Turbo audio-latent stream (when local SDXL-Turbo/SD1.5 weights are present). | Mode C2 runs at `60+ FPS` turning any playing track's album cover into an animated 3D parallax concert world with lasers; Mode C1 streams continuous audio-morphing AI frames when model weights are provided. |
-| **M4: Web DJ Control Deck & Multi-Engine Integration** | Build `web-deck/` UI at `http://127.0.0.1:3000` (engine/profile switcher, world selector, hero/material picker, performance FX pads, live audio/BPM telemetry), unified `scripts/launch_aether.ps1`, and Spout2/overlay mixing between Engine B & C/A. | User launches `launch_aether.ps1`, plays any song, switches live between UE5 Stage, GPU Synth, and AI Cinema from the browser deck without audio stutter or crashes, and passes the 60-second boredom-free watch test. |
-
----
-
-### Optional External Inputs to Maximize Quality
-- **3D Hero Drops (`assets/heroes/`):** Any `.glb` or `.fbx` models downloaded from **Fab**, **Sketchfab** (CC0 sculptures, cybernetic angels, ancient ruins, mechs), or **Mixamo** (animated characters) can be dropped straight into `assets/heroes/` for Engine D.
-- **Live Diffusion Weights (`E:\ComfyUI\models\`):** For Engine C1 live generative diffusion, place `sdxl_turbo` or `sd1.5` checkpoints locally (or enable HuggingFace download access) so Mode C1 runs without network timeouts.
+| **M0: Rust Workspace & `aether-prep`** | Initialize Cargo workspace + `aether-bus` (512B `Local\` Seqlock SHM/UDP) + `aether-brain` (`cpal`, `realfft`, `.aethermeta`, `LED_LATENCY_MS`, Tap/Nudge) + offline `aether-prep` CLI. | `cargo test --workspace` passes; `aether-brain` streams zero-tear `120 Hz` audio + deterministic `drop_in_bars` (with Hot-Cue jump recovery) and zero GC stutter. |
+| **M1: `aether-stage` 120 Hz Master Shield** | Build `wgpu` compositor with `2M` particle attractor/curl compute, analytical volumetric laser cones, Jimenez bloom, hard `#000000` LED black clamp, and Spout2 out. | Locked `120 FPS` (`<= 6.5 ms/frame`) at `1440p/4K` on RTX 3080; instant `Blackout`/`Drop` MIDI response; zero lifted grey blacks. |
+| **M2: `Slot A / Slot B` Preloader + `HEVC All-Intra` AOV Relighting** | Build cancellable Tokio deck preloader + NVDEC `HEVC All-Intra` (`B=0`) 4K60 playback + live `wgpu` Depth-occluded lasers & Normal/Emissive relighting + `aether-forge` Blender bake script. | Beat-locked loops and Hot-Cue jumps seek with `0.0 ms` stall; real-time lasers pass behind/in front of baked 4K heroes at `120 FPS` and `< 15%` 3D load. |
+| **M3: `aether-hero` Canonical `.glb` Void Rig** | Build offline Blender `ingest_hero.py` canonical retargeter + native 4K (`1440p+CAS` laptop mode) `.glb` mood-clip blender (`(bpm/120)*0.5`) + beat-reactive ember disintegration. | Dropped-in hero retargeted offline animates smoothly in `#000000` void across `IDLE -> BUILD -> DROP` at `60–120 FPS` with zero ghosting or C++ DLSS FFI. |
+| **M4: Booth Hardening (MIDI, Art-Net, DJ Telemetry)** | Wire `midir`/`rosc` controls (incl. Tap Tempo, Phase Nudge, `LED_LATENCY_MS`), Art-Net DMX out, VirtualDJ/Mixxx/Ableton/Built-in Deck sync, and `web-deck/`; run 60-min burn-in. | Unattended 60-minute multi-track set with simulated Hot Cues & 32-bar blends completes with zero dropped frames, zero VRAM creep, and instant manual overrides. |

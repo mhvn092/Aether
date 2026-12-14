@@ -27,10 +27,14 @@ venv/
 *.exr
 *.mkv
 *.mp4
+*.mov
+*.hap
 *.wav
+*.aethermeta
 *.safetensors
 *.ckpt
 *.onnx
 *.pt
 *.glb
 *.fbx
+cache/
