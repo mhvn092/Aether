@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use aether_hero::{HeroMesh, HeroVertex};
+use aether_hero::{HeroMesh, HeroSkeleton, HeroVertex, MAX_BONES};
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
@@ -34,6 +34,8 @@ pub struct StageRenderer {
     hero_bg: wgpu::BindGroup,
     hero_vbuf: wgpu::Buffer,
     hero_ibuf: wgpu::Buffer,
+    hero_bones_buf: wgpu::Buffer,
+    hero_skeleton: HeroSkeleton,
     hero_index_count: u32,
     hero_depth_view: wgpu::TextureView,
     pub hero_enabled: bool,
@@ -316,6 +318,7 @@ impl StageRenderer {
         });
 
         let sentinel = HeroMesh::procedural_sentinel();
+        let hero_skeleton = sentinel.skeleton.clone();
         let hero_vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("hero_vbuf"),
             contents: bytemuck::cast_slice(&sentinel.vertices),
@@ -326,23 +329,50 @@ impl StageRenderer {
             contents: bytemuck::cast_slice(&sentinel.indices),
             usage: wgpu::BufferUsages::INDEX,
         });
+        let init_bones = hero_skeleton.sample_bones(0, 0.0);
+        let hero_bones_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("hero_bones"),
+            contents: bytemuck::cast_slice(&init_bones),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
         let hero_index_count = sentinel.indices.len() as u32;
         let hero_depth_view = create_depth_view(device, width, height);
+        let hero_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("hero_bgl"),
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                uniform_entry(1, wgpu::ShaderStages::VERTEX),
+            ],
+        });
         let hero_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("hero_bg"),
-            layout: &laser_bgl,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform_buf.as_entire_binding() }],
+            layout: &hero_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: uniform_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: hero_bones_buf.as_entire_binding() },
+            ],
+        });
+        let hero_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("hero_pl"),
+            bind_group_layouts: &[&hero_bgl],
+            push_constant_ranges: &[],
         });
         let hero_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("hero_void"),
-            layout: Some(&laser_pl),
+            layout: Some(&hero_pl),
             vertex: wgpu::VertexState {
                 module: &hero_shader,
                 entry_point: Some("vs_main"),
                 buffers: &[wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<HeroVertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2],
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x3,
+                        1 => Float32x3,
+                        2 => Float32x2,
+                        3 => Uint32x4,
+                        4 => Float32x4
+                    ],
                 }],
                 compilation_options: Default::default(),
             },
@@ -420,6 +450,8 @@ impl StageRenderer {
             hero_bg,
             hero_vbuf,
             hero_ibuf,
+            hero_bones_buf,
+            hero_skeleton,
             hero_index_count,
             hero_depth_view,
             hero_enabled: false,
@@ -450,6 +482,22 @@ impl StageRenderer {
         );
     }
 
+    pub fn set_hero_mesh(&mut self, device: &wgpu::Device, mesh: HeroMesh) {
+        self.hero_vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("hero_vbuf"),
+            contents: bytemuck::cast_slice(&mesh.vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        self.hero_ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("hero_ibuf"),
+            contents: bytemuck::cast_slice(&mesh.indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        self.hero_index_count = mesh.indices.len() as u32;
+        self.hero_skeleton = mesh.skeleton;
+        self.hero_enabled = true;
+    }
+
     pub fn render(
         &self,
         device: &wgpu::Device,
@@ -458,6 +506,11 @@ impl StageRenderer {
         target_view: &wgpu::TextureView,
     ) {
         queue.write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(uniforms));
+        if self.hero_enabled && !self.hero_skeleton.animations.is_empty() {
+            let half_time = uniforms.time * (uniforms.bpm / 120.0) * 0.5;
+            let bones: [[f32; 16]; MAX_BONES] = self.hero_skeleton.sample_bones(0, half_time);
+            queue.write_buffer(&self.hero_bones_buf, 0, bytemuck::cast_slice(&bones));
+        }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("stage_frame"),
         });

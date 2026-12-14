@@ -3,6 +3,7 @@
 mod aov;
 mod renderer;
 mod uniforms;
+mod video;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use std::time::Instant;
 
 use aether_bus::shm::ShmBusReader;
 use aether_bus::{AetherFrame, UdpBusReceiver, DEFAULT_SHM_NAME, DEFAULT_UDP_ADDR};
+use aether_hero::HeroMesh;
 use clap::Parser;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, WindowEvent};
@@ -40,6 +42,12 @@ struct Args {
     /// Enable the native-4K 3D Void Hero sentinel layer.
     #[arg(long, default_value_t = false)]
     hero_demo: bool,
+    /// Load a real rigged/animated `.glb` hero from disk (auto-scans `assets/heroes/` if omitted).
+    #[arg(long)]
+    hero_glb: Option<PathBuf>,
+    /// Stream a pre-baked `.mp4` (`HEVC All-Intra`) stem via ffmpeg (auto-scans `assets/stems/` if omitted).
+    #[arg(long)]
+    stem_video: Option<PathBuf>,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -96,6 +104,10 @@ fn run_headless(args: &Args, out_png: &PathBuf) -> Result<(), Box<dyn std::error
     if args.hero_demo {
         renderer.hero_enabled = true;
     }
+    if let Some(ref glb) = args.hero_glb {
+        let mesh = HeroMesh::load_glb(glb)?;
+        renderer.set_hero_mesh(&device, mesh);
+    }
     let avg_ms = renderer.render_headless_png(&device, &queue, out_png, args.frames)?;
     let fps = 1000.0 / avg_ms.max(0.001);
     tracing::info!(
@@ -117,6 +129,8 @@ struct GpuState {
     device: wgpu::Device,
     queue: wgpu::Queue,
     renderer: StageRenderer,
+    video_player: Option<video::VideoStemPlayer>,
+    video_buf: Vec<u8>,
 }
 
 struct StageApp {
@@ -222,6 +236,38 @@ impl ApplicationHandler for StageApp {
         if self.args.hero_demo {
             renderer.hero_enabled = true;
         }
+        let glb_path = self
+            .args
+            .hero_glb
+            .clone()
+            .or_else(|| find_first_with_ext("assets/heroes", "glb"));
+        if let Some(ref glb) = glb_path {
+            match HeroMesh::load_glb(glb) {
+                Ok(mesh) => {
+                    tracing::info!(path = %glb.display(), anims = mesh.skeleton.animations.len(), "Loaded .glb hero");
+                    renderer.set_hero_mesh(&device, mesh);
+                }
+                Err(e) => tracing::warn!(path = %glb.display(), "Failed to load .glb hero: {e}"),
+            }
+        }
+        let stem_path = self
+            .args
+            .stem_video
+            .clone()
+            .or_else(|| find_first_with_ext("assets/stems", "mp4"));
+        let video_player = stem_path.and_then(|p| {
+            match video::VideoStemPlayer::spawn(&p, 1280, 720) {
+                Ok(vp) => {
+                    tracing::info!(path = %p.display(), "Streaming video stem via ffmpeg");
+                    renderer.aov_enabled = true;
+                    Some(vp)
+                }
+                Err(e) => {
+                    tracing::warn!(path = %p.display(), "Failed to start video stem: {e}");
+                    None
+                }
+            }
+        });
         self.gpu = Some(GpuState {
             window,
             surface,
@@ -229,6 +275,8 @@ impl ApplicationHandler for StageApp {
             device,
             queue,
             renderer,
+            video_player,
+            video_buf: Vec::new(),
         });
     }
 
@@ -302,6 +350,14 @@ impl ApplicationHandler for StageApp {
                     gpu.renderer.particle_count,
                 );
 
+                if let Some(ref vp) = gpu.video_player {
+                    if vp.read_frame(&mut gpu.video_buf) {
+                        gpu.renderer
+                            .aov_textures
+                            .upload_frame(&gpu.queue, &gpu.video_buf, &gpu.video_buf);
+                    }
+                }
+
                 match gpu.surface.get_current_texture() {
                     Ok(output) => {
                         let view = output.texture.create_view(&Default::default());
@@ -323,4 +379,15 @@ impl ApplicationHandler for StageApp {
             gpu.window.request_redraw();
         }
     }
+}
+
+fn find_first_with_ext(dir: &str, ext: &str) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
+            return Some(p);
+        }
+    }
+    None
 }

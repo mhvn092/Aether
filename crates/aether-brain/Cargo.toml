@@ -7,6 +7,7 @@ edition.workspace = true
 aether-bus = { path = "../aether-bus" }
 clap = { version = "4.5", features = ["derive"] }
 cpal = "0.15"
+midir = "0.10"
 realfft = "3.4"
 serde.workspace = true
 serde_json.workspace = true

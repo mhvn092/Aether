@@ -6,5 +6,6 @@ edition.workspace = true
 [dependencies]
 aether-bus = { path = "../aether-bus" }
 bytemuck.workspace = true
+glam = "0.29"
 gltf = "1.4"
 thiserror.workspace = true

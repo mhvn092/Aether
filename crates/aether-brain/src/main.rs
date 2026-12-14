@@ -4,6 +4,7 @@ mod artnet;
 mod audio;
 mod dsp;
 mod meta;
+mod midi;
 mod web_deck;
 
 use std::net::UdpSocket;
@@ -80,6 +81,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let cmd_socket = UdpSocket::bind("127.0.0.1:9801")?;
     cmd_socket.set_nonblocking(true)?;
 
+    let _midi_conn = midi::start_midi_listener();
     let capture = audio::start_capture(args.loopback);
     let sample_rate = capture
         .as_ref()
