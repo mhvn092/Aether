@@ -142,13 +142,13 @@ impl AetherFrame {
         bytemuck::bytes_of(self)
     }
 
-    /// Deserializes a 512-byte slice into an [`AetherFrame`].
+    /// Deserializes a 512-byte slice into an [`AetherFrame`] (alignment-safe for UDP buffers).
     #[inline]
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, BusError> {
         if bytes.len() != std::mem::size_of::<Self>() {
             return Err(BusError::InvalidFrameSize(bytes.len()));
         }
-        Ok(*bytemuck::from_bytes::<Self>(bytes))
+        Ok(bytemuck::pod_read_unaligned::<Self>(bytes))
     }
 }
 
@@ -212,13 +212,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn frame_size_and_roundtrip() {
+    fn frame_size_and_unaligned_roundtrip() {
         assert_eq!(std::mem::size_of::<AetherFrame>(), 512);
         let mut frame = AetherFrame::default();
         frame.bpm = 132.5;
         frame.kick = 0.91;
         frame.drop_in_bars = 1.5;
-        let decoded = AetherFrame::from_bytes(frame.as_bytes()).expect("valid 512B frame");
+
+        let mut unaligned = [0u8; 513];
+        unaligned[1..513].copy_from_slice(frame.as_bytes());
+        let decoded = AetherFrame::from_bytes(&unaligned[1..513]).expect("valid unaligned 512B");
         assert_eq!(decoded.bpm, 132.5);
         assert_eq!(decoded.kick, 0.91);
         assert_eq!(decoded.drop_in_bars, 1.5);
