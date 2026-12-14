@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>AETHER Booth Control Deck</title>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; background: #08090c; color: #e8ecf2; padding: 24px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; max-width: 1100px; margin: 0 auto; }
+    .card { background: #11131a; border: 1px solid #232736; border-radius: 10px; padding: 16px; }
+    h1 { font-size: 18px; letter-spacing: 0.12em; text-transform: uppercase; color: #ff7a2f; margin: 0 0 18px; }
+    .metric { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .label { font-size: 11px; text-transform: uppercase; color: #7b8399; letter-spacing: 0.08em; }
+    button { background: #1c202e; color: #fff; border: 1px solid #30374e; border-radius: 6px; padding: 10px 14px; cursor: pointer; font-weight: 600; margin: 4px 4px 0 0; }
+    button:hover { background: #292f45; }
+    button.danger { background: #5a141c; border-color: #a62633; }
+    .bar { height: 8px; background: #1a1e29; border-radius: 4px; overflow: hidden; margin: 6px 0 12px; }
+    .fill { height: 100%; background: linear-gradient(90deg, #ff7a2f, #ffd080); width: 0%; transition: width 40ms linear; }
+  </style>
+</head>
+<body>
+  <div style="max-width:1100px;margin:0 auto;"><h1>AETHER // Booth Control & Telemetry</h1></div>
+  <div class="grid">
+    <div class="card">
+      <div class="label">Master Clock</div>
+      <div class="metric" id="bpm">128.0 BPM</div>
+      <div id="pos" style="margin-top:8px;color:#9aa3ba;">Bar 0 · Beat 0 · Intro</div>
+      <div id="drop" style="margin-top:6px;color:#ff7a2f;font-weight:600;">Drop Lookahead: --</div>
+    </div>
+    <div class="card">
+      <div class="label">Audio & Stem Envelopes</div>
+      <div class="label">Kick</div><div class="bar"><div class="fill" id="kick"></div></div>
+      <div class="label">Vocal</div><div class="bar"><div class="fill" id="vocal"></div></div>
+      <div class="label">Bass</div><div class="bar"><div class="fill" id="bass"></div></div>
+    </div>
+    <div class="card">
+      <div class="label">Booth Sync & Panic</div>
+      <div style="margin-top:8px;">
+        <button onclick="send({cmd:'tap'})">Tap Tempo</button>
+        <button onclick="send({cmd:'nudge',beats:-0.05})">&lt;&lt; Nudge</button>
+        <button onclick="send({cmd:'nudge',beats:0.05})">Nudge &gt;&gt;</button>
+        <button class="danger" id="blkBtn" onclick="toggleBlackout()">Blackout</button>
+      </div>
+      <div style="margin-top:14px;">
+        <div class="label">LED Latency Lead (<span id="latVal">0</span> ms)</div>
+        <input type="range" min="-150" max="150" value="0" style="width:100%" oninput="setLat(this.value)" />
+      </div>
+    </div>
+  </div>
+  <script>
+    let blackout = false;
+    const sections = ['Intro', 'Build', 'Drop', 'Break', 'Outro'];
+    function send(obj) { fetch('/api/cmd', {method:'POST', body: JSON.stringify(obj)}); }
+    function toggleBlackout() { blackout = !blackout; send({cmd:'blackout', active: blackout}); }
+    function setLat(v) { document.getElementById('latVal').textContent = v; send({cmd:'led_latency', ms: Number(v)}); }
+    setInterval(async () => {
+      try {
+        const s = await (await fetch('/api/state')).json();
+        document.getElementById('bpm').textContent = s.bpm.toFixed(1) + ' BPM';
+        document.getElementById('pos').textContent = `Bar ${s.bar} · Beat ${s.beat} · ${sections[s.section] || 'Intro'}`;
+        document.getElementById('drop').textContent = s.drop_in_bars >= 0 ? `Drop in ${s.drop_in_bars.toFixed(2)} bars` : 'Drop Lookahead: --';
+        document.getElementById('kick').style.width = Math.min(100, s.kick * 100) + '%';
+        document.getElementById('vocal').style.width = Math.min(100, s.vocal * 100) + '%';
+        document.getElementById('bass').style.width = Math.min(100, s.bass * 100) + '%';
+        blackout = s.blackout;
+        document.getElementById('blkBtn').textContent = blackout ? 'Blackout ON' : 'Blackout';
+      } catch {}
+    }, 50);
+  </script>
+</body>
+</html>

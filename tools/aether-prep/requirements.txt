@@ -1,0 +1,6 @@
+numpy>=1.26
+soundfile>=0.12
+scipy>=1.12
+# Optional GPU ML upgrades (pre-gig analysis):
+# demucs>=4.0
+# beat_this
