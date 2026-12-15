@@ -59,6 +59,7 @@ pub struct HeroSkeleton {
     pub joint_nodes: Vec<usize>,
     pub inverse_binds: Vec<Mat4>,
     pub animations: Vec<HeroAnimation>,
+    pub stage_root: Mat4,
 }
 
 impl Default for HeroSkeleton {
@@ -71,6 +72,7 @@ impl Default for HeroSkeleton {
             joint_nodes: vec![0],
             inverse_binds: vec![Mat4::IDENTITY],
             animations: Vec::new(),
+            stage_root: Mat4::IDENTITY,
         }
     }
 }
@@ -118,7 +120,7 @@ impl HeroSkeleton {
 
         for (b, &node_idx) in self.joint_nodes.iter().take(MAX_BONES).enumerate() {
             let ibm = self.inverse_binds.get(b).copied().unwrap_or(Mat4::IDENTITY);
-            let skin = world.get(node_idx).copied().unwrap_or(Mat4::IDENTITY) * ibm;
+            let skin = self.stage_root * world.get(node_idx).copied().unwrap_or(Mat4::IDENTITY) * ibm;
             out[b] = skin.to_cols_array();
         }
         out
@@ -258,14 +260,31 @@ impl HeroMesh {
             return Err(HeroError::EmptyMesh);
         }
 
-        let skeleton = parse_skeleton(&doc, &buffers);
+        let mut skeleton = parse_skeleton(&doc, &buffers);
         let mut mesh = Self {
             vertices,
             indices,
-            skeleton,
+            skeleton: skeleton.clone(),
         };
         if mesh.skeleton.animations.is_empty() {
             mesh.normalize_to_stage();
+        } else {
+            // Compute rest-pose 3D bounding box so any orientation/aspect fits cleanly inside the 5.0m stage.
+            let bones = skeleton.sample_bones(0, 0.0);
+            let (mut min_v, mut max_v) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+            for v in &mesh.vertices {
+                let j = v.joints[0].min((MAX_BONES - 1) as u32) as usize;
+                let m = Mat4::from_cols_array(&bones[j]);
+                let p = m.transform_point3(Vec3::from_array(v.pos));
+                min_v = min_v.min(p);
+                max_v = max_v.max(p);
+            }
+            let extent = (max_v - min_v).max_element().max(1e-4);
+            let s = 4.6 / extent;
+            let center = (min_v + max_v) * 0.5;
+            skeleton.stage_root =
+                Mat4::from_scale(Vec3::splat(s)) * Mat4::from_translation(Vec3::new(-center.x, -min_v.y, -center.z));
+            mesh.skeleton = skeleton;
         }
         Ok(mesh)
     }
@@ -409,6 +428,7 @@ fn parse_skeleton(doc: &gltf::Document, buffers: &[gltf::buffer::Data]) -> HeroS
         joint_nodes,
         inverse_binds,
         animations,
+        stage_root: Mat4::IDENTITY,
     }
 }
 
@@ -465,6 +485,7 @@ mod tests {
                     ]),
                 }],
             }],
+            stage_root: Mat4::IDENTITY,
         };
         let bones = skel.sample_bones(0, 1.0);
         let m = Mat4::from_cols_array(&bones[0]);
