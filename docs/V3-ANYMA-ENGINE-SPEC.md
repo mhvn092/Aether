@@ -1,182 +1,241 @@
-# AETHER v3 — Festival-Grade Rust Audio-Visual Concert Architecture
+# AETHER v4 — Look-First Real-Time Audio Visualizer Spec
 
-> **Status:** Production Architecture & Build Specification (v3.2 — Booth-Hardened Rust + AOV Relighting)  
-> **Deployment Modes:** Booth-Connected Laptop (RTX 3060/4060+ `6–8 GB`) · Studio Rig (RTX 3080 `12 GB` · i5-13400 · 32 GB RAM)  
-> **Core Principle:** Pure **Rust** zero-GC 120 Hz core + **Offline Track Prep (`aether prep`)** + **Baked 4K60 AOV Relighting Stems (`HEVC All-Intra`, Beauty + Depth + Normal/Emissive)** + **Offline-Retargeted Native-4K Void Heroes** + **`N+1` Preloader**.
-
----
-
-## 1. Post-Mortem & The 6 Festival Iron Rules
-
-### Why Both v2 and the First v3 Draft Would Fail in a Real Booth
-1. **Live Guesswork vs. Booth-Laptop Lookahead:** Waiting for WASAPI audio + window-title scraping fails to predict drops 2–4 bars ahead, and firing `HTDemucs` on the GPU mid-set causes instant frame drops or VRAM OOM crashes. Because **your laptop is in the booth playing the tracks**, we can pre-analyze every track offline (`aether prep`) into deterministic `.aethermeta` sidecars.
-2. **Go GC & CGO Friction:** Go is fine for simple FFT math, but Go's garbage collector and CGO boundary (`wgpu`/Spout2/WinRT) introduce unpredictable frame-pacing micro-stutter at 120 Hz. Moving to a **single Rust Cargo workspace** eliminates GC pauses and unifies audio, preloading, and GPU rendering.
-3. **Heavy Full-Scene Real-Time 3D on Modest GPUs:** Trying to run 32 volumetric `SpotLight`s + Lumen mirror GI + 1M Niagara particles live at 1440p/4K tanks mid-range or laptop GPUs to 20–35 FPS. Placing **curated `.glb`/`.fbx` heroes in a pitch-black `#000000` void** (or pre-baking heavy renders into 4K60 NVDEC/HAP stems) cuts GPU load by ~70% while looking vastly cleaner on giant LED walls.
-4. **Amateur Visual Traps Killed:**
-   - **No 4-bar MTV camera cuts:** Replaced with locked forced-perspective stage framing (slow 16–32 bar drift) so the LED wall reads as a physical architectural portal.
-   - **No `512×512` live StreamDiffusion soup:** Replaced with crisp offline-baked 4K60 AI/CGI stems + real-time 120 FPS GPU particles/lasers.
-   - **No `256×256` MiDaS album-cover stretching:** Replaced with curated hero geometry and pre-baked depth/alpha stems.
-   - **No lifted grey blacks:** Hard **LED black-floor clamp (`#000000`)** prevents dark LED tiles from glowing as a grey rectangle behind the DJ.
-
-### The 6 Festival Iron Rules
-1. **Zero-Stutter 120 Hz Master Shield:** The Rust `wgpu` Master Compositor (`aether-stage`) **always** owns the stage output and runs at a locked 60/120 FPS. If a live 3D scene or video decoder stalls, it crossfades seamlessly to 120 FPS GPU particles/lasers—**never** flashing a Windows desktop.
-2. **Pre-Analyze & Pre-Bake Everything Possible:** Never run heavy ML (`HTDemucs`, `Beat This!`) or heavy path-tracing during a live set. Bake heavy sequences offline; stream live at `< 8%` GPU load via hardware NVDEC.
-3. **`N+1` Double-Buffered Song Preloading:** While Song `N` plays in Slot A, Song `N+1` (`.aethermeta`, hero buffers, animations, NVDEC decoder, shader PSOs) loads asynchronously into Slot B for **0.0 ms transition hitches**.
-4. **Void-First Forced Perspective:** Pitch-black `#000000` void + minimal wet-obsidian floor reflection + subtle analytical haze beams beat cluttered environments and make the hero feel 20 meters tall.
-5. **Native 4K Void + AOV Relighting (Skip `wgpu` DLSS FFI):** Do **not** jam C++ NVIDIA Streamline/DLSS into `wgpu-hal`—a void hero covers only 20–35% of pixels (fast natively at 4K or `1440p` + WGSL CAS), and temporal DLSS ghosts dark silhouettes against `#000000`. For heavy path-traced hero quality on laptop GPUs, bake **4K60 AOV passes (Beauty + Depth + Normal/Emissive)** offline and relight them live at 120 FPS in `wgpu`. (If UE5 is ever used optionally via Spout2, UE5 handles its own native DLSS plugin.)
-6. **Hardware-Safe Booth Control & Art Restraint:** Bind `Blackout`, `Strobe`, `Drop Trigger`, `Scene Lock`, `Master Dimmer`, **`Tap Tempo`, `Phase Nudge (<< / >>)`, and `LED_LATENCY_MS`** to physical MIDI/OSC controllers (e.g., APC40 / LaunchControl XL). Enforce strict duotone/monochrome palettes and cohesive hero curation—never rainbow RGB spam.
+> **Status:** Rewrite. Replaces v3.2 (archived at `docs/archive/V3-ANYMA-ENGINE-SPEC.v3.2-old.md`).
+> **Target:** One Rust + `wgpu` app, a single RTX 3060+ laptop, 1080p internal render → 1080p/4K output at 60 FPS.
+> **Core principle:** **The look comes first.** Nothing else gets built until one scene, as a still frame, holds up next to the reference images.
 
 ---
 
-## 2. Why Rust Replaces Go & Unified Cargo Workspace
+## 0. Why v2 and v3 Looked Bad
 
-| Subsystem | v3.0 (Go + Python + UE5) | v3.2 (Pure Rust Core + AOV Bakery) |
+v3.2 was ~90% infrastructure (120 Hz, shared-memory seqlock, preloader, NVDEC, DMX, DJ telemetry) and ~10% visuals. The one visual line it had, *"2M curl-noise particles + laser cones + bloom in a black void"*, is the default look of every GPU demo. Every milestone gate measured performance. None of them asked "does this look good?"
+
+The "Anyma" look v3 relied on also needed assets nobody was going to make: sculpted hero models, motion clips, path-traced bakes. With those missing, the engine fell back to particles in a void, which is the output we got.
+
+**v4 fixes this by:**
+1. Making the visuals **procedural (SDF raymarching + post-processing)**, so code alone can produce a monumental, cinematic image with no asset pipeline.
+2. Defining the look in writing first: reference boards, palettes, camera rules, and how song sections map to visuals.
+3. Giving every milestone a **visual gate** (a screenshot checked against references), not just an FPS number.
+4. Cutting everything that doesn't make the image better (Section 9).
+
+---
+
+## 1. What "Looks Good" Means (The Rules)
+
+Every scene follows all of these rules. A frame that breaks one fails review.
+
+| # | Rule | Concretely |
 |---|---|---|
-| **Audio & DJ Sync** | Go WASAPI + WinRT `powershell` | Rust `cpal` (ASIO/WASAPI) + `realfft` + VirtualDJ OS2L / Mixxx / Ableton OSC / Built-in Deck + Tap/Nudge |
-| **Memory & Frame Pacing** | Go GC + CGO marshaling + JSON UDP | **Zero-GC Rust** + `Local\AetherBusSHM` Seqlock + fixed **512-byte `#[repr(C)]` `AetherBus`** |
-| **GPU Compositor & Synth** | Separate Go/Rust/UE5 windows | Single Rust **`wgpu`** Master Compositor (120 FPS particles, depth-occluded lasers, AOV relighting, Spout2) |
-| **Track Preloading** | None (on-change hitch + live ML) | Async **Tokio `Slot A / Slot B` Preloader** (2-deck blend + `N+1` staging + Hot-Cue safe) |
-| **AI & Heavy 3D** | Live 512px StreamDiffusion + Editor UE5 | Offline **AOV Bakery (`aether-forge`)** -> 4K60 `HEVC All-Intra` (Beauty+Depth+Normal/Emissive) + canonical `.glb` void heroes |
-
-```mermaid
-flowchart TD
-    Prep["Offline Prep (Pre-Gig): aether prep + aether bake + Blender retarget"] --> Meta[".aethermeta (Downbeats, Drops, Stems, Palette, Mood)"]
-    Prep --> Stems["4K60 Baked AOV Stems (HEVC All-Intra B=0: Beauty + Depth + Normal/Emissive)"]
-    Assets["Curated Canonical .glb Hero Vault + Motion Clips"] --> Preloader
-
-    Booth["Booth Sync: Deck Telemetry (VDJ/Mixxx/Ableton/Built-In) + ASIO/WASAPI + LED Lead Offset"] --> Brain["aether-brain (Rust 120 Hz Zero-GC)"]
-    Meta --> Preloader["Deck A/B + N+1 Preloader (Tokio)"]
-    Stems --> Preloader
-    Brain -->|"512B Seqlock SHM (Local) / UDP :9800"| Compositor["aether-stage (Rust wgpu 120 Hz Master Shield)"]
-    Preloader -->|"Zero-Hitch Swap"| Compositor
-
-    Hero["Live Void Hero Rig (Canonical .glb, Native 4K / 1440p+CAS)"] --> Compositor
-    Baked["NVDEC HEVC All-Intra AOV Relighting Pass"] -->|"Depth + Normal + Emissive"| Compositor
-    Synth["Pure-GPU 120 FPS Particles & Depth-Occluded Lasers"] --> Compositor
-
-    MIDI["MIDI / OSC Hardware (APC40 + Tap/Nudge) + Web Deck (:3000)"] --> Brain
-    Compositor -->|"4K60/120 Out (DP/HDMI / Spout2 to Resolume)"| Stage["Festival LED Wall / Club Screen"]
-    Brain -->|"Art-Net / sACN DMX"| Lights["Stage Moving Heads & Lasers"]
-```
+| 1 | **Black is black** | ≥ 50% of the frame sits near `#000000` most of the time. The final pass clamps blacks; no grey haze floor. |
+| 2 | **One subject** | One dominant form per scene (monolith, arch corridor, surface, figure). No clutter. |
+| 3 | **Two colors max** | One neutral (white/steel/bone) + one accent per scene. No rainbows, no hue cycling. |
+| 4 | **Scale** | Low camera, wide lens (18–24 mm equivalent), fog for depth. The subject should feel 50 m tall. |
+| 5 | **Slow motion** | Camera drift ≤ 0.2 m/s. Big changes only on phrase boundaries (8/16/32 bars). |
+| 6 | **Light does the reacting** | Audio drives light, fog density, emissive intensity and post FX. It **never** jitters geometry every frame. |
+| 7 | **Contrast in time** | Breaks get darker and emptier so drops land. Peak brightness is reserved for drops. |
+| 8 | **Film finish** | HDR → AgX/ACES tonemap, subtle grain (hides banding on LEDs), soft vignette, gentle bloom. Never neon-blown. |
 
 ---
 
-## 3. Booth Audio, Offline Track Prep & `AetherBus` Protocol
+## 2. Reference Boards (Do This Before Coding)
 
-### 3.1 Pre-Gig Offline Analysis (`aether prep <playlist_dir>`)
-Because your laptop plays the set, every track is analyzed **before doors open** (`HTDemucs` 4-stem energy curves + `Beat This!` exact downbeats + structural drop/break detection + perceptual OKLab palette + mood tags). Output is saved alongside each audio file as `<track>.aethermeta` (compressed JSON/MessagePack, ~80 KB per track):
-- **Exact Musical Timeline:** `bpm`, sample-accurate `downbeat_samples[]`, `phrases[]` (`Intro`, `Build`, `Drop`, `Break`, `Outro`), and exact millisecond timestamps for every buildup (`drop_in_bars: 4 -> 2 -> 1 -> 0`).
-- **Pre-Baked 4-Stem Envelopes (120 Hz):** `drums`, `bass`, `vocals`, `other`—so visuals react cleanly to vocals or basslines even during dense mixes without live GPU ML overhead.
-- **Visual Direction Tag:** `mood` (`abyssal`, `brutalist`, `euphoric`, `industrial`), `palette_oklab`, suggested `hero_id`, and `motion_profile`.
+Make `docs/refs/<scene>/` holding **5–10 stills per scene**: concert photos, film frames, renders you want to match. Every look-dev session starts by putting the current render next to these.
 
-### 3.2 Live Booth Sync Hierarchy, Non-Linear DJ Handling & Latency Compensation
-`aether-brain` (`crates/aether-brain/`) separates **full track/playhead telemetry** (required for `.aethermeta` drop lookahead) from **beat-only clock sync**:
-1. **Tier 1 — Deterministic Track + Playhead Telemetry (Full Lookahead):**
-   - **AETHER Built-In Dual-Deck Player**, **VirtualDJ** (official OS2L / plugin telemetry exposing Deck A/B filenames, millisecond playhead, and channel faders), **Mixxx** (open-source deck telemetry), **Ableton Live** (lightweight Max4Live OSC sender), or standalone **Pioneer Pro DJ Link (BeatLink)** on Ethernet CDJs.
-   - *Note:* **Ableton Link** and **Rekordbox Performance Mode** do *not* expose track identity or absolute playhead timestamps—they operate as Tier 2 beat-phase sync only.
-2. **Tier 2 — Beat-Only Clock Sync:** **Ableton Link** / MIDI Clock provides phase-locked BPM/Beat without `.aethermeta` lookahead.
-3. **Tier 3 — Real-Time ASIO / WASAPI Fallback + Manual Operator Override:** Zero-CGO Rust `cpal` + `realfft` 64-band log-mel spectrum + spectral flux onset detection (`Kick`, `Snare`, `Hat`, `Vocal`), paired with mandatory physical **MIDI Tap Tempo + Phase Nudge (`<<` / `>>`)** so an operator can fix any half-time/drift lock in `< 1 s`.
-4. **Non-Linear DJ State Machine:** Tracks **Deck A vs. Deck B fader dominance** during 32-bar overlapping transitions and continuously validates playhead monotonicity—if the DJ hits a **Hot Cue** or engages a **4-bar loop**, `drop_in_bars` re-evaluates immediately instead of firing a stale drop cue.
-5. **LED Latency Lead-Time Offset (`LED_LATENCY_MS`, `-150..+150 ms`):** Venue LED processors (Novastar/Brompton) plus swapchain buffers add `40–100 ms` of visual lag. In Tier 1 lookahead mode, `aether-brain` shifts `.aethermeta` timeline lookups early by `LED_LATENCY_MS` (dialed in at soundcheck) so drop strobes hit the eyes on the exact millisecond sub-bass hits the crowd.
+Suggested sources: Anyma / Afterlife show photos, Blade Runner 2049 (orange fog), Arrival (monolith in mist), Dune (scale + haze), Tron Legacy (black + a single line accent), Ryoji Ikeda (stark white on black).
 
-### 3.3 Zero-Copy `AetherBus` (`#[repr(C)]` 512-Byte Seqlock Frame)
-All live engines read the same `512`-byte cache-aligned binary frame over non-admin Windows shared memory (**`Local\AetherBusSHM`**, never `Global\` which requires `SeCreateGlobalPrivilege`) guarded by an **atomic Seqlock (`seq_lock: AtomicU64`, odd = write in progress, even = stable snapshot)** so readers never observe torn frames, plus localhost UDP (`127.0.0.1:9800`) for external tools:
+---
 
-| Offset / Group | Fields | Rate |
+## 3. Scene Library (v4 Ships With 4 Scenes)
+
+Each scene is one WGSL raymarch shader plus a parameter block. All four share the same lighting, fog and post-processing stack.
+
+### 3.1 `MONOLITH`
+- **Subject:** A massive slab or ring (SDF box/torus with beveled edges and fine surface grooves) standing in volumetric fog on a wet reflective floor.
+- **Light:** One strong backlight behind the monolith → silhouette + rim + god rays. Optional thin emissive seam lines on the surface.
+- **Palette:** Bone white + molten amber, or steel + crimson.
+- **Camera:** Low, slow dolly toward the subject over 32 bars.
+- **Reactivity:** Seams glow with `bass_env`. Backlight intensity follows `energy`. Fog density pulses slightly with `kick_env`.
+
+### 3.2 `CATHEDRAL`
+- **Subject:** An endless corridor of repeating arches or pillars (domain-repeated SDF) receding into fog.
+- **Light:** Light shafts from above between the arches; a far vanishing-point light.
+- **Palette:** Black + cold white, with an optional single cyan accent.
+- **Camera:** Slow forward travel down the corridor. Speed steps up per phrase during builds.
+- **Reactivity:** Arch rim lights run as a "wave" down the corridor, one arch per beat. The far light swells into the drop.
+
+### 3.3 `SURFACE`
+- **Subject:** A macro shot of a liquid-chrome / obsidian surface (displaced plane, smooth noise, ripples).
+- **Light:** 1–2 moving area lights reflected in the chrome. This is where the "expensive" look comes from.
+- **Palette:** Chrome + a single accent reflected from the light color.
+- **Camera:** Grazing angle, very slow pan.
+- **Reactivity:** Ripple rings spawn on kicks (capped, they decay smoothly). Light sweeps on snares. Displacement amplitude follows a **smoothed** `bass_env`.
+
+### 3.4 `FIGURE`
+- **Subject:** A single **static** statue or head mesh (one free scan/sculpt `.glb`, no skeleton, no animation), drawn rasterized into the same depth buffer as the raymarched fog/floor.
+- **Light:** Hard rim light + a dark front. Emissive cracks via a noise mask.
+- **Palette:** Stone grey + one accent through the cracks.
+- **Camera:** Very slow orbit (≤ 10° per 16 bars), low angle.
+- **Reactivity:** Crack emissive follows `vocal_env`. On the drop, the surface dissolves into embers (noise-threshold dissolve plus a GPU particle burst, capped at 200K particles).
+
+> [!NOTE]
+> Particles are a **garnish**, not the subject. They're allowed only as embers/dust in the light beams, at ≤ 200K, and they always respect fog and depth.
+
+---
+
+## 4. Audio Analysis (Real-Time Only in v4)
+
+The input is system loopback (WASAPI via `cpal`) or a chosen input device. There's no offline prep and no ML in v4.
+
+| Signal | How | Notes |
 |---|---|---|
-| **Seqlock & Clock** | `seq_lock: u64`, `t_ms: f64`, `led_latency_ms: f32`, `bpm: f32`, `beat: u32`, `beat_phase: f32`, `bar: u32`, `beat_in_bar: u8`, `phrase: u32`, `section: u8`, `drop_in_bars: f32` (`4.0 -> 0.0`) | `120 Hz` |
-| **Audio & Stems** | `kick`, `snare`, `hat`, `vocal`, `bass`, `mid`, `treble`, `loudness`, `centroid`, `flatness`, `stem_drums`, `stem_bass`, `stem_vocals`, `bands_16: [f32; 16]`, `chroma: [f32; 12]` | `120 Hz` |
-| **Track & Palette** | `deck_a_hash: u64`, `deck_b_hash: u64`, `deck_blend: f32`, `mood_id: u16`, `hero_id: u16`, `palette_rgb: [[f32; 3]; 4]`, `accent_rgb: [f32; 3]`, `warmth: f32` | On change + `2 Hz` |
-| **Booth Controls** | `active_layer_mask: u8`, `master_dimmer: f32`, `energy_mul: f32`, `strobe_armed: u8`, `blackout: u8`, `scene_lock: u8`, `cam_drift_speed: f32` | `120 Hz` / immediate |
+| `bands[8]` | 2048-pt FFT (`realfft`), Hann window, log-spaced bands, dB → 0..1 with auto-gain | Auto-gain = rolling 10 s percentile normalize, so quiet and loud tracks both use the full range. |
+| `kick`, `snare`, `hat` | Spectral-flux onset detection in the low / mid / high bands, adaptive threshold | Each one fires a trigger plus a decaying envelope. |
+| `bass`, `vocal` (approx.) | Band energy 40–120 Hz; 300 Hz–3 kHz with flatness gating | A good-enough proxy without stem separation. |
+| `energy` | Loudness over a 4 s window, normalized against a 60 s window | Drives the overall intensity level. |
+| `bpm`, `beat_phase`, `bar` | Onset autocorrelation (range 80–180 BPM) + phase lock to kicks | **Tap Tempo** and **Nudge** keys override it. |
+| `section` | Heuristic on `energy` trend + kick presence (Section 5.2) | `Intro`, `Build`, `Drop`, `Break`. |
 
----
-
-## 4. Deck-Aware `Slot A / Slot B` + `N+1` Song Preloader
-
-To guarantee **zero frame drops during overlapping DJ transitions, Hot Cues, or last-second track swaps**—even on an 8 GB laptop GPU—AETHER never loads a hero mesh, animation clip, or 4K video decoder on the active render thread.
+### 4.1 Envelopes (Mandatory)
+**No shader ever reads a raw band value.** Everything goes through an attack/release follower:
 
 ```text
-[ ACTIVE: Slot A (Dominant Deck / Song N) ] ──▶ 120 FPS Render / NVDEC All-Intra (Zero Disk I/O)
-                                                      ▲
-                                                      │ Crossfade Driven by Deck Fader / 0.0 ms Swap
-                                                      ▼
-[ STAGING: Slot B (Cued Deck / Song N+1)  ] ◀── Cancellable Tokio Worker (GPU Upload <= 1.5 ms/frame)
+env = x > env ? lerp(env, x, attack) : lerp(env, x, release)
 ```
 
-1. **Cancellable `N+1` Preload:** As soon as a new track is loaded onto the cued DJ deck (or queued `Next Up`), a cancellable Tokio task reads its `.aethermeta` and stages its canonical `.glb` hero, motion clips, and/or baked AOV stem into Slot B. If the DJ changes their mind and loads a different track on Deck B, the in-flight task cancels cleanly without leaking VRAM.
-2. **Paced GPU Staging:** Textures, skinned vertex buffers, and NVDEC decoder contexts upload incrementally during idle frame slack (capped at `<= 1.5 ms` per frame) so Slot A never misses an 8.33 ms (`120 Hz`) deadline.
-3. **Fader-Driven Blend & Deferred Eviction:** During a 16–32 bar DJ mix, Slot A and Slot B crossfade smoothly (or swap atomically in `0.0 ms` on hard cuts). Once the outgoing deck drops below fader dominance, its VRAM slot is recycled asynchronously—keeping peak VRAM strictly bounded (`<= 2` active slots at any moment).
+| Envelope | Attack | Release | Used for |
+|---|---|---|---|
+| `kick_env` | instant | 150 ms | Light flashes, fog pulse |
+| `bass_env` | 30 ms | 400 ms | Seams, displacement |
+| `vocal_env` | 80 ms | 600 ms | Emissive cracks |
+| `energy` | 1 s | 3 s | Scene intensity |
+
+This one rule removes most of the "garbage visualizer" jitter.
 
 ---
 
-## 5. The Visual Pipeline: Void Heroes, Offline Retargeting & AOV Relighting Bakery
+## 5. Show Logic: How Sections Drive the Visuals
 
-### 5.1 Offline-Retargeted Void Heroes (`crates/aether-hero/`)
-Putting a single monumental hero inside a **pitch-black `#000000` void** (with only a subtle mirror-wet obsidian floor plane and analytical haze beams—no heavy city geometry or 32 real-time shadow lights) leaves 65–80% of pixels empty early-Z sky, cutting GPU cost by **~70%**:
-- **Zero Runtime Retargeting (`tools/ingest_hero.py` via Blender Python):** All `.fbx`/`.glb` cleanup, `5.5 m` scale normalization, foot-grounding `(0,0,0)`, and humanoid IK retargeting run **100% offline in Blender**. Every hero exports as a clean **`.glb` sharing one canonical skeleton**, so the Rust runtime loads uniform clips without reinventing a skeletal retargeter or parsing binary FBX.
-- **Native 4K Void Render (No `wgpu` DLSS FFI Wall):** Because a void hero touches only ~25–35% of screen pixels, forward PBR in Rust `wgpu` runs at **native `3840×2160` (`2.5–4.5 ms`)**—or `1440p` + 50-line WGSL CAS on 6 GB laptops—avoiding `wgpu-hal` Streamline C++ FFI fragility and temporal DLSS silhouette ghosting on `#000000`. *(Optional heavy UE5 Lumen stages run UE5's native DLSS plugin in a separate packaged executable via Spout2.)*
-- **Mood-Driven Concert Motion Library + Live Additive Layer:**
-  - Offline curated / AI text-to-motion clips (`IDLE_VOID`, `AWAKEN_REACH`, `BUILD_COIL`, `DROP_IMPACT`) play at **half- or quarter-time** (`speed = (bpm / 120.0) * 0.5`) for godlike weight.
-  - Real-time additive impulses pulse visor/vein emissives on `stem_vocals`, trigger subtle spine recoil on `kick`, and dissolve vertices into GPU embers on breakdowns (`< 1.2 ms` compute pass).
-- **Forced-Perspective Camera Rule:** Locked low-angle framing with ultra-slow 16–32 bar drift (`<= 0.15 m/s`)—never 4-bar TV cuts.
+### 5.1 Section → Visual Mapping (Applies to Every Scene)
 
-### 5.2 Offline AOV Relighting Bakery (`aether-forge`) & Codec Spec
-For path-traced Anyma-grade visuals on modest laptop GPUs—without flat "pasted-on" pre-rendered video:
-1. **Bake Modular 8/16-Bar Loops + AOV Passes:** `aether bake` renders offline Blender Cycles / UE5 MRQ hero sequences at 4K60 and exports **Beauty + Depth + Normal/Emissive Mask** passes.
-2. **Instant-Seek Codec (`HEVC All-Intra`, `B=0` — Never Long-GOP or 500 MB/s HAP Alpha):**
-   - Encode 4K60 stems as **`HEVC All-Intra`** (or `GOP <= 15`, `B-frames = 0`, `~60–120 Mbps`) for hardware **NVDEC** decode (`< 8%` 3D shader load) with **zero keyframe stall** on beat-loops or Hot Cues.
-   - Pack **Depth + Normal + Emissive/Alpha matte** in a synchronized half-res sideband stream (or short modular HAP Q loops where needed), avoiding 4K60 HAP Alpha's `~400–650 MB/s` (`~2 TB/hr`) SSD bottleneck.
-3. **Live 120 Hz `wgpu` Relighting & Depth-Occluded Lasers (`< 1.5 ms/frame`):**
-   - **Depth Pass:** Real-time 120 FPS volumetric lasers and 2M particles pass physically *behind and in front of* the pre-rendered hero.
-   - **Normal Pass:** Live beat-synced moving rim-lights relight the hero's chrome/stone surfaces in real time.
-   - **Emissive Mask:** Pulses eyes, armor seams, and fracture veins directly on `stem_vocals` and kicks.
+| Section | Light | Fog | Camera | Accent color | Particles | Post |
+|---|---|---|---|---|---|---|
+| **Intro** | 20–40%, backlight only | Thick | Slow drift | Off / very dim | Dust only | Heavy vignette |
+| **Build** | Rises with bar count | Thins gradually | Speed steps up each phrase | Fades in | More dust in the beams | Bloom rises; optional riser shake (tiny) |
+| **Drop** | 100% on the downbeat, then follows `energy` | Clears | Holds, or one deliberate move | Full | Burst on the downbeat, then embers | Flash on beat 1, kick-synced exposure pulses |
+| **Break** | Drops to 10–20% | Thickens | Near-still | Off | None | Darkest, longest grain |
 
-### 5.3 `aether-stage`: 120 Hz `wgpu` Master Compositor, Crash Shield & Art Restraint
-- **Always-On 120 FPS Shield:** Composites Slot A/B (`AOV Relit Stem` or `Native Void Hero`) with 2M GPU curl-noise/attractor particles, analytical volumetric laser cones, Jimenez bloom, and a **hard `#000000` LED black-floor clamp**. If any decoder or external Spout2 feed stalls, pure 120 FPS GPU particles/lasers cover seamlessly—never flashing a desktop.
-- **Festival Art-Direction Guardrails:** Enforce strict **2-color / monochrome palettes** (e.g., obsidian + molten amber, void white + crimson), **5–8 cohesive sculpted heroes**, and dark negative-space breakdowns so drops hit maximally.
+### 5.2 Section Detection (Heuristic)
+- **Drop:** `energy` jumps > 0.35 within 1 bar **and** kicks are present → snaps to the next downbeat.
+- **Break:** kicks absent for ≥ 2 bars **and** `energy` falling.
+- **Build:** `energy` rising for ≥ 4 bars **or** hat/snare density rising, with no kicks or a filtered kick.
+- **Intro:** the first 16 bars after silence.
+- **Hysteresis:** sections can only change on bar boundaries, and each must last ≥ 4 bars (except Drop, which can interrupt a Build).
+- **Manual override always wins:** keys/MIDI for `Force Drop`, `Force Break`, `Hold`.
+
+### 5.3 Scene Switching
+- Scene changes happen **only at the start of a Break or on a 32-bar boundary**, never mid-drop.
+- Transition = 2–4 bar fade through black (respects Rule 1) or a fog white-out. No wipes, no glitch transitions.
+- Auto mode rotates through the scenes. `Scene Lock` keeps the current one.
+
+### 5.4 Strobe and Safety
+- Full-frame flashes are capped at **3 Hz** (photosensitivity safety). Faster accents use partial-frame light only.
+- `Blackout` and `Master Dimmer` are always one key away.
 
 ---
 
-## 6. VRAM Budget, Booth Controls, Repo Layout & Roadmap
+## 6. Rendering Pipeline
 
-### 6.1 Hardware Profiles (Laptop `6–8 GB` vs. Studio `12 GB`)
-| Profile | Render Path -> Output | Active Layers | Peak VRAM (Slot A + B) | Target FPS |
-|---|---|---|---|---|
-| **Laptop Safe (RTX 3060/4060)** | `4K HEVC All-Intra AOV` or `1440p+CAS Void` -> `4K` | AOV Relit Stem / Canonical `.glb` Hero + 500K Particles + Depth Lasers | `~3.8 – 5.2 GB` | `60 – 120 FPS` |
-| **Studio / Mainstage (RTX 3080 12 GB)** | `Native 4K Void` + `4K HEVC All-Intra AOV` | Canonical `.glb` Hero / AOV Relighting + 2M Particles + Depth Lasers + Spout2 | `~5.2 – 7.4 GB` | `120 FPS` locked |
+All of it runs in one `wgpu` app, at 1080p internal and 60 FPS on an RTX 3060 laptop.
 
-### 6.2 Booth Hardware & Lighting Integration
-- **Physical MIDI/OSC First (`midir` / `rosc`):** Bind `Blackout`, `Strobe Hold` (capped `<= 3 Hz` photosafe or operator-held), `Drop Impact`, `Scene Lock`, `Deck Blend`, `Master Dimmer`, **`Tap Tempo`, `Phase Nudge (<< / >>)`, and `LED_LATENCY_MS`** to an Akai APC40 / Novation LaunchControl XL. Web Deck (`http://127.0.0.1:3000`) serves strictly as secondary telemetry & cue monitor.
-- **Stage Output & DMX:** Direct fullscreen borderless/exclusive DisplayPort/HDMI **4K**, **Spout2** zero-copy feed into Resolume Arena for festival pixel-mapping, and **Art-Net / sACN DMX** output so virtual color palettes and drop strobes drive real moving heads & lasers.
+```text
+Raymarch scene (half-res 960x540, rgba16f, outputs color + depth)
+  → Temporal reprojection / upscale to 1080p (or plain bilateral upscale in M1)
+  → Raster pass: FIGURE mesh + particles (depth-tested against raymarch depth)
+  → Volumetric fog + god rays (froxel-free: analytic height fog + screen-space radial light shafts)
+  → Bloom (dual-filter downsample/upsample, threshold-free, low intensity)
+  → Tonemap (AgX) → color grade (palette LUT per scene) → grain → vignette → black clamp
+  → Present (window / fullscreen); optional output scale to 4K
+```
 
-### 6.3 Target Repository Layout (`d:\Audio-Visualizer-V2\`)
+**Raymarch quality checklist** (this is where the "expensive" look comes from):
+- Soft shadows (penumbra-estimate SDF shadows) for the key light.
+- Ambient occlusion (5-tap SDF AO).
+- Wet floor: rough reflection via a single extra march with jittered direction plus a blur.
+- Fresnel rim on every surface.
+- Detail: beveled edges (`sdRoundBox`), grooves/panel lines, micro-noise in the normals.
+- Dithered march start (blue noise) + temporal accumulation to kill banding and stepping.
+
+**Frame budget (60 FPS = 16.6 ms):** raymarch ≤ 8 ms, fog+rays ≤ 2 ms, bloom+post ≤ 2 ms, headroom ~4 ms.
+
+---
+
+## 7. Architecture (Small on Purpose)
+
+One binary, two crates. Everything is in-process: no shared memory, no UDP bus, no separate processes.
+
 ```text
 d:\Audio-Visualizer-V2\
-├── Cargo.toml                    # Rust workspace (zero-GC core)
+├── Cargo.toml                 # workspace
 ├── crates/
-│   ├── aether-bus/               # 512-byte #[repr(C)] Local\ SHM Seqlock + UDP binary state
-│   ├── aether-brain/             # cpal ASIO/WASAPI + realfft + VDJ/Mixxx/Ableton/Deck + LED offset + .aethermeta
-│   ├── aether-preloader/         # Cancellable Tokio Deck A/B + N+1 async asset & NVDEC preloader
-│   ├── aether-hero/              # Native 4K / 1440p+CAS void renderer, canonical .glb clips, ember dissolve
-│   └── aether-stage/             # 120 Hz wgpu Master Shield, AOV relighting, 2M particles, depth lasers, Spout2, Art-Net
-├── tools/
-│   ├── aether-prep/              # Offline Python/CUDA CLI: HTDemucs + BeatThis + OKLab -> .aethermeta
-│   ├── ingest_hero.py            # Offline Blender Python: .fbx/.glb cleanup + IK retarget -> canonical .glb
-│   └── aether-forge/             # Offline AOV bakery (Blender/UE5 -> 4K60 HEVC All-Intra Beauty+Depth+Normal/Emissive)
-├── web-deck/                     # Secondary telemetry & cue UI (http://127.0.0.1:3000)
+│   ├── aether-audio/          # cpal capture, FFT, onsets, envelopes, BPM, section detector → AudioState
+│   └── aether-app/            # winit + wgpu, scenes, post stack, input (keys/MIDI), HUD
+├── shaders/                   # WGSL, HOT-RELOADED on save
+│   ├── common/                # sdf.wgsl, noise.wgsl, lighting.wgsl, fog.wgsl
+│   ├── scenes/                # monolith.wgsl, cathedral.wgsl, surface.wgsl, figure.wgsl
+│   └── post/                  # bloom.wgsl, tonemap.wgsl, grade.wgsl
 ├── assets/
-│   ├── heroes/                   # Curated canonical .glb void statues & mechs
-│   ├── motions/                  # Mood-tagged canonical .glb clips (IDLE_VOID, AWAKEN_REACH, BUILD_COIL, DROP_IMPACT)
-│   └── stems/                    # Pre-baked 4K60 HEVC All-Intra (B=0) Beauty + AOV sideband loops
-└── docs/
-    └── V3-ANYMA-ENGINE-SPEC.md   # This specification
+│   ├── figure/                # 1 static .glb (statue/head scan)
+│   └── luts/                  # per-scene color grade LUTs
+├── docs/
+│   ├── refs/<scene>/          # reference stills (Section 2)
+│   └── V3-ANYMA-ENGINE-SPEC.md
+└── captures/                  # screenshots from F12, for look reviews
 ```
 
-### 6.4 5-Milestone Build Roadmap
-| Milestone | Deliverables | Concrete Verification Gate |
+**Data flow:** the audio thread → `AudioState` (a small `Copy` struct) through a lock-free triple buffer → the render thread copies it into a uniform buffer once per frame. That's all there is.
+
+### 7.1 Look-Dev Tools (Build These First, They Matter Most)
+- **Shader hot-reload:** save a `.wgsl` → it recompiles in < 1 s, and the old pipeline stays alive if compilation fails.
+- **Live parameter panel (`egui`):** every scene parameter (colors, fog, light positions, camera) is tweakable live and saved to `scenes/<name>.ron`.
+- **Fake audio mode:** a scripted 128 BPM signal with a built-in Intro → Build → Drop → Break cycle, so looks can be tuned without music playing.
+- **F12 capture:** saves the frame + params to `captures/`. **F11:** side-by-side view against a chosen reference image.
+- **HUD (toggle):** FPS, GPU ms per pass, BPM, section, envelopes as bars.
+
+---
+
+## 8. Milestones (Every Gate Includes a Visual Check)
+
+| Milestone | Build | Gate — must pass ALL |
 |---|---|---|
-| **M0: Rust Workspace & `aether-prep`** | Initialize Cargo workspace + `aether-bus` (512B `Local\` Seqlock SHM/UDP) + `aether-brain` (`cpal`, `realfft`, `.aethermeta`, `LED_LATENCY_MS`, Tap/Nudge) + offline `aether-prep` CLI. | `cargo test --workspace` passes; `aether-brain` streams zero-tear `120 Hz` audio + deterministic `drop_in_bars` (with Hot-Cue jump recovery) and zero GC stutter. |
-| **M1: `aether-stage` 120 Hz Master Shield** | Build `wgpu` compositor with `2M` particle attractor/curl compute, analytical volumetric laser cones, Jimenez bloom, hard `#000000` LED black clamp, and Spout2 out. | Locked `120 FPS` (`<= 6.5 ms/frame`) at `1440p/4K` on RTX 3080; instant `Blackout`/`Drop` MIDI response; zero lifted grey blacks. |
-| **M2: `Slot A / Slot B` Preloader + `HEVC All-Intra` AOV Relighting** | Build cancellable Tokio deck preloader + NVDEC `HEVC All-Intra` (`B=0`) 4K60 playback + live `wgpu` Depth-occluded lasers & Normal/Emissive relighting + `aether-forge` Blender bake script. | Beat-locked loops and Hot-Cue jumps seek with `0.0 ms` stall; real-time lasers pass behind/in front of baked 4K heroes at `120 FPS` and `< 15%` 3D load. |
-| **M3: `aether-hero` Canonical `.glb` Void Rig** | Build offline Blender `ingest_hero.py` canonical retargeter + native 4K (`1440p+CAS` laptop mode) `.glb` mood-clip blender (`(bpm/120)*0.5`) + beat-reactive ember disintegration. | Dropped-in hero retargeted offline animates smoothly in `#000000` void across `IDLE -> BUILD -> DROP` at `60–120 FPS` with zero ghosting or C++ DLSS FFI. |
-| **M4: Booth Hardening (MIDI, Art-Net, DJ Telemetry)** | Wire `midir`/`rosc` controls (incl. Tap Tempo, Phase Nudge, `LED_LATENCY_MS`), Art-Net DMX out, VirtualDJ/Mixxx/Ableton/Built-in Deck sync, and `web-deck/`; run 60-min burn-in. | Unattended 60-minute multi-track set with simulated Hot Cues & 32-bar blends completes with zero dropped frames, zero VRAM creep, and instant manual overrides. |
+| **M0 — Canvas** | winit + wgpu window, fullscreen-quad shader, hot-reload, `egui` panel, F12 capture, HUD. | Edit a shader → change visible in < 1 s. A broken shader doesn't crash the app. |
+| **M1 — One Beautiful Still** | `MONOLITH` only, **no audio**. SDF + soft shadows + AO + wet floor + fog + god rays + full post stack. | F12 still placed next to the `docs/refs/monolith/` images: someone who isn't you says "that looks like a concert visual". Passes all 8 rules in Section 1. 60 FPS @ 1080p on target laptop. |
+| **M2 — It Breathes** | `aether-audio`: capture, FFT, auto-gain, onsets, envelopes, BPM, tap/nudge. Map onto `MONOLITH` per Section 3.1. Fake audio mode. | A 3-minute screen recording over a real track: reactions read as *on beat*, nothing jitters, blacks stay black. BPM within ±1 on 4/4 house/techno. |
+| **M3 — It Performs** | Section detector + Section 5.1 mapping + manual overrides. | Over 3 different tracks, drops are detected within 1 bar (or manually forced). Breaks visibly go dark. Recorded video makes the drop feel like a drop. |
+| **M4 — The Set** | Remaining scenes (`CATHEDRAL`, `SURFACE`, `FIGURE`) + fade-through-black transitions + auto rotation + scene lock. | Each scene passes its own M1-style still review **before** getting audio wiring. 30-minute mix runs with no visual repetition fatigue and no transition hitches. |
+| **M5 — Booth Ready** | MIDI (`midir`) for Blackout, Dimmer, Force Drop/Break, Hold, Scene Lock, Tap, Nudge. Output display selection, 4K output scale. 60-min burn-in. | 60 minutes unattended with no crash, no frame-time spikes > 25 ms, and every control responding instantly. |
+
+**Rule:** don't start a milestone until the previous gate has passed. If M1 doesn't look good, keep iterating on M1. Adding features won't fix the look.
+
+---
+
+## 9. Cut From v3 (Not Doing; Revisit Only After M5)
+
+| v3 feature | Why it's cut |
+|---|---|
+| 120 Hz | LED walls/club screens run at 50/60 Hz. It doubled the cost for zero visible gain. |
+| Shared-memory seqlock bus, UDP :9800 | One process. A triple buffer is enough. |
+| Slot A/B N+1 preloader | Procedural scenes have nothing heavy to preload. |
+| Offline `aether prep` (HTDemucs, Beat This!) | The real-time heuristics plus manual override are good enough to start. Optional later for lookahead. |
+| AOV-baked HEVC stems + NVDEC → wgpu | Needs an art pipeline and fragile decoder interop; relighting without albedo looks pasted on. |
+| Skinned/animated `.glb` heroes, retargeting, text-to-motion | Reads as a stock character in a void. Static figure + light + dissolve looks better. |
+| 2M particles as the main subject | The "GPU demo" look. Capped at 200K, garnish only. |
+| VirtualDJ / Mixxx / Ableton / Pro DJ Link telemetry | Loopback audio works with any setup. Revisit only if lookahead is needed. |
+| Art-Net / sACN DMX, Spout2, web deck | Booth extras. Look first, integrations later. |
+
+---
+
+## 10. Optional Later (Post-M5)
+- Offline track prep for exact downbeats and drop lookahead.
+- Spout2 output into Resolume.
+- DMX output for real lights, mirroring the scene's accent color.
+- More scenes, each going through the same refs → still review → audio wiring loop.

@@ -1,34 +1,29 @@
 param(
-    [string]$MetaPath = "",
-    [float]$LedLatencyMs = 0.0,
-    [int]$Width = 2560,
-    [int]$Height = 1440,
-    [int]$Particles = 2000000,
-    [switch]$HeroDemo,
-    [switch]$AovDemo
+    [ValidateSet("monolith", "cathedral", "surface", "figure")]
+    [string]$Scene = "monolith",
+    [int]$Width = 1920,
+    [int]$Height = 1080,
+    [float]$RenderScale = 0.75,
+    [switch]$Fullscreen,
+    [switch]$FakeAudio,
+    [switch]$InputMic
 )
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 
-Write-Host "Building AETHER release binaries..." -ForegroundColor Cyan
-cargo build --release --workspace --manifest-path "$Root\Cargo.toml"
+Write-Host "Building AETHER v4 (release, offline)..." -ForegroundColor Cyan
+cargo build --release --offline --manifest-path "$Root\Cargo.toml"
 
-$BrainArgs = @("--led-latency-ms", $LedLatencyMs)
-if ($MetaPath -ne "") { $BrainArgs += @("--meta", $MetaPath) }
+$ArgsList = @(
+    "--scene", $Scene,
+    "--width", $Width,
+    "--height", $Height,
+    "--render-scale", $RenderScale
+)
+if ($Fullscreen) { $ArgsList += "--fullscreen" }
+if ($FakeAudio) { $ArgsList += "--fake-audio" }
+if ($InputMic) { $ArgsList += "--input-mic" }
 
-$StageArgs = @("--width", $Width, "--height", $Height, "--particles", $Particles)
-if ($HeroDemo) { $StageArgs += "--hero-demo" }
-if ($AovDemo) { $StageArgs += "--aov-demo" }
-
-Write-Host "Starting aether-brain (Web Deck at http://127.0.0.1:3000)..." -ForegroundColor Green
-$brain = Start-Process -FilePath "$Root\target\release\aether-brain.exe" -ArgumentList $BrainArgs -PassThru
-
-try {
-    Write-Host "Starting aether-stage (120 Hz Master Shield)..." -ForegroundColor Green
-    & "$Root\target\release\aether-stage.exe" @StageArgs
-} finally {
-    if ($brain -and !$brain.HasExited) {
-        Stop-Process -Id $brain.Id -Force
-    }
-}
+Write-Host "Launching aether-app ($Scene @ ${Width}x${Height})..." -ForegroundColor Green
+& "$Root\target\release\aether-app.exe" @ArgsList

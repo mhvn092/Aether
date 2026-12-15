@@ -38,3 +38,9 @@ venv/
 *.glb
 *.fbx
 cache/
+
+# UE5 binary assets & generated textures/screenshots
+captures/
+ue5/AetherStage/SourceTextures/
+ue5/AetherStage/Content/*
+!ue5/AetherStage/Content/Python/

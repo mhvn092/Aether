@@ -1,0 +1,12 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.8",
+  "Category": "",
+  "Description": "AETHER v5 Live 4K PBR Audio-Visual Stage",
+  "Plugins": [
+    { "Name": "PythonScriptPlugin", "Enabled": true },
+    { "Name": "Niagara", "Enabled": true },
+    { "Name": "OSC", "Enabled": true },
+    { "Name": "GeometryScripting", "Enabled": true }
+  ]
+}
