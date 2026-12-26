@@ -1,8 +1,9 @@
-//! AETHER v5 Director: 2K PBR texture generator, 60 Hz Rust audio UDP streamer,
-//! and live Ollama (`gemma-4-12B`) dynamic UE 5.8 scene generator.
+//! AETHER v6 Director: 2K PBR texture generator, 60 Hz Rust audio UDP streamer (with ripples),
+//! and constrained Ollama (`gemma-4-12B`) Cybernetic Opera act director.
 
 mod ollama;
 mod scene_schema;
+mod show_director;
 mod textures;
 
 use std::io::{self, BufRead, Write};
@@ -19,9 +20,10 @@ use serde::Serialize;
 
 use crate::ollama::{fallback_from_prompt, generate_scene_with_ollama, DEFAULT_OLLAMA_MODEL};
 use crate::scene_schema::{get_preset, preset_names, AetherSceneBlueprint};
+use crate::show_director::{MoodSceneCache, ShowDirector};
 
 #[derive(Parser, Debug)]
-#[command(name = "aether-director", about = "AETHER v5 UE5.8 Audio + AI Scene Director")]
+#[command(name = "aether-director", about = "AETHER v6 UE5.8 Cybernetic Opera Audio + Act Director")]
 struct Args {
     #[arg(long, default_value_t = false)]
     generate_textures: bool,
@@ -62,10 +64,12 @@ struct AudioPacket {
     mood: &'static str,
     brightness: f32,
     harmonicity: f32,
+    pulse: f32,
     intro_w: f32,
     build_w: f32,
     drop_w: f32,
     break_w: f32,
+    ripples: [[f32; 4]; 2],
 }
 
 fn push_scene(sock: &UdpSocket, addr: &str, file: &PathBuf, scene: &AetherSceneBlueprint) {
@@ -122,7 +126,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Push initial preset
-    let initial = args.preset.as_deref().unwrap_or("hero_void");
+    let initial = args.preset.as_deref().unwrap_or("eve_void");
     let init_scene = get_preset(initial);
     push_scene(&scene_sock, &args.udp_scene, &args.scene_file, &init_scene);
     println!("Initial scene '{}' sent -> {}", init_scene.name, args.udp_scene);
@@ -136,32 +140,50 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let auto_ai = Arc::new(AtomicBool::new(args.auto_ai));
     let auto_clone = Arc::clone(&auto_ai);
 
-    // Channel for autonomous AI triggers & interactive stdin commands
-    let (ai_tx, ai_rx) = mpsc::channel::<String>();
+    // Pre-warmed zero-wait per-mood scene cache + background Ollama refiller
+    let mood_cache = MoodSceneCache::new();
+    let cache_worker = Arc::clone(&mood_cache);
+    let (ai_tx, ai_rx) = mpsc::channel::<Mood>();
     let (cmd_tx, cmd_rx) = mpsc::channel::<String>();
 
-    // Background worker for AI scene generation
-    let auto_sock = UdpSocket::bind("0.0.0.0:0")?;
-    let auto_addr = args.udp_scene.clone();
-    let auto_file = args.scene_file.clone();
     let auto_model = args.ollama_model.clone();
     thread::spawn(move || {
         let mut last_gen = Instant::now() - Duration::from_secs(60);
-        while let Ok(prompt) = ai_rx.recv() {
-            if last_gen.elapsed() < Duration::from_secs(12) {
+        // Warm up remaining moods asynchronously when Ollama is online
+        while let Ok(req_mood) = ai_rx.recv() {
+            if last_gen.elapsed() < Duration::from_secs(6) {
                 continue;
             }
-            last_gen = Instant::now();
-            let sc = build_scene_from_prompt(&prompt, &auto_model);
-            push_scene(&auto_sock, &auto_addr, &auto_file, &sc);
+            let mut batch = vec![req_mood];
+            for m in cache_worker.needing_refill() {
+                if m != req_mood {
+                    batch.push(m);
+                }
+            }
+            for mood in batch.into_iter().take(2) {
+                last_gen = Instant::now();
+                let prompt = match mood {
+                    Mood::Melancholic => "Melancholic breakdown: cyber_porcelain Eve in pure Lunar Ice void, void_portrait 50mm f/2.0",
+                    Mood::Ethereal => "Ethereal ambient: cyber_porcelain Eve performing slow ritual mocap in pure silver void",
+                    Mood::Tension => "Rising tension build: liquid_silver Eve in amber volumetric void beams, void_orbit",
+                    Mood::Euphoric => "Euphoric drop: cyber_porcelain Eve full-body dance mocap in Molten Amber volumetric void, void_wide",
+                    Mood::Aggressive => "Aggressive climax: obsidian_chrome Eve with thin eclipse_ring and Laser Crimson beams",
+                    Mood::Hypnotic => "Hypnotic groove: native_cinema Eve performing fluid mocap in silver mist void",
+                };
+                if let Ok(sc) = generate_scene_with_ollama(prompt, &auto_model, 25) {
+                    cache_worker.push(mood, sc);
+                }
+            }
         }
     });
+    // Kick off initial background pre-bake immediately
+    let _ = ai_tx.send(Mood::Euphoric);
 
-    println!("\n=== AETHER v5 AI DIRECTOR ===");
+    println!("\n=== AETHER v6 CYBERNETIC OPERA DIRECTOR ===");
     println!("Presets [1-6]: {}", preset_names().join(", "));
     println!("Moods: sad, ethereal, hypnotic, tension, euphoric, aggressive");
     println!("Commands: 1..6 (preset), auto (toggle auto AI), drop/break/build/intro/auto_sec, quit");
-    println!("Or type ANY scene description to generate a new UE 5.8 scene live!\n");
+    println!("Or type ANY act description to direct lighting/material/posture/camera live!\n");
 
     thread::spawn(move || {
         let stdin = io::stdin();
@@ -179,9 +201,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let sock = UdpSocket::bind("0.0.0.0:0")?;
-    let mut last_sec = Section::Intro;
-    let mut last_mood = Mood::Ethereal;
-    let mut last_ai_bar = 0u32;
+    let mut show_director = ShowDirector::new();
 
     loop {
         while let Ok(raw) = cmd_rx.try_recv() {
@@ -209,7 +229,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 "sad" | "melancholic" => {
                     let sc = build_scene_from_prompt(
-                        "Melancholic sad emotional breakdown: solitary dark obsidian cathedral, dim cold moonlight, bowed grief_bow hero pose",
+                        "Melancholic breakdown: cyber_porcelain Eve in pure Lunar Ice void, void_portrait 50mm f/2.0",
                         &args.ollama_model,
                     );
                     push_scene(&scene_sock, &args.udp_scene, &args.scene_file, &sc);
@@ -246,39 +266,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             mood: st.mood.as_str(),
             brightness: st.brightness,
             harmonicity: st.harmonicity,
+            pulse: st.pulse_activity,
             intro_w: st.section_weights[0],
             build_w: st.section_weights[1],
             drop_w: st.section_weights[2],
             break_w: st.section_weights[3],
+            ripples: [st.kick_ripples[0], st.kick_ripples[1]],
         };
         if let Ok(json) = serde_json::to_string(&pkt) {
             let _ = sock.send_to(json.as_bytes(), &args.udp_audio);
         }
-        if auto_clone.load(Ordering::Relaxed)
-            && (st.mood != last_mood
-                || (st.section == Section::Break && last_sec != Section::Break)
-                || st.bar_count >= last_ai_bar + 32)
-        {
-            last_ai_bar = st.bar_count;
-            let mood_desc = match st.mood {
-                Mood::Melancholic => "Melancholic sad emotional breakdown: dim cold mist, solitary cathedral or pillars, bowed grief_bow hero pose",
-                Mood::Ethereal => "Ethereal dreamy intro: sparse dark void, gentle white halo light, awaken_ascend hero pose",
-                Mood::Tension => "Rising tension buildup: sweeping beams, rotating rings, awaken_ascend hero pose",
-                Mood::Euphoric => "Euphoric drop: blazing golden/warm volumetric rays, orbital rings or halo, ecstasy_open raised arms hero pose",
-                Mood::Aggressive => "Aggressive industrial drop: stark obsidian brutalist pillars, crimson searchlights, titan_stance hero pose",
-                Mood::Hypnotic => "Hypnotic groove: liquid chrome ripples and monoliths, steady rim beams, trance_sway hero pose",
-            };
-            let prompt = format!(
-                "{mood_desc} ({:.0} BPM {}, energy {:.2}, brightness {:.2})",
-                st.bpm,
-                st.section.as_str(),
-                st.energy,
-                st.brightness
-            );
-            let _ = ai_tx.send(prompt);
+        if auto_clone.load(Ordering::Relaxed) {
+            if let Some((chapter, next_mood)) = show_director.on_frame(st.mood, st.section, st.bar_count, st.pulse_activity) {
+                let sc = mood_cache.pop_instant(next_mood);
+                push_scene(&scene_sock, &args.udp_scene, &args.scene_file, &sc);
+                println!(
+                    "[SHOW] Chapter {} | Mood {} ({:.0} BPM {}) -> '{}'",
+                    chapter.as_str(),
+                    next_mood.as_str(),
+                    st.bpm,
+                    st.section.as_str(),
+                    sc.name
+                );
+                let _ = ai_tx.send(next_mood);
+            }
         }
-        last_sec = st.section;
-        last_mood = st.mood;
         thread::sleep(Duration::from_micros(16666));
     }
 }

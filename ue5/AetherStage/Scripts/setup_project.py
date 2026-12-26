@@ -1,5 +1,5 @@
-"""Headless UE 5.8 setup: imports 2K PBR textures, builds master materials + instances,
-and constructs /Game/Maps/AetherStage with Hero in the Void, Lumen, and Volumetric Fog."""
+"""Headless UE 5.8 setup for AETHER v6.2 (Pure Infinite Void + Eve + Real 9-Clip Mixamo BlendSpace).
+Eliminates UE5 Quinn/Manny mannequins, PoseableMeshComponent offsets, and boxy background slabs."""
 
 import os
 import sys
@@ -8,58 +8,42 @@ import unreal
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
-import build_meshes
 
-PROJECT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-SRC_TEX_DIR = os.path.join(PROJECT_DIR, "SourceTextures")
 MEL = unreal.MaterialEditingLibrary
 EAL = unreal.EditorAssetLibrary
+AT = unreal.AssetToolsHelpers.get_asset_tools()
+
+EVE_MESH_PATH = "/Game/Heroes/Eve/Eve"
+EVE_SKEL_PATH = "/Game/Heroes/Vanguard/Vanguard_Skeleton"
+EVE_DIFF_PATH = "/Game/Heroes/Eve/SpacePirate_diffuse"
+EVE_NORM_PATH = "/Game/Heroes/Eve/SpacePirate_normal"
+EVE_SPEC_PATH = "/Game/Heroes/Eve/SpacePirate_specular"
+
+BLENDSPACE_GRID = [
+    (0.0, 0.0, "/Game/Anims/Mixamo/Sad_Idle"),
+    (0.0, 50.0, "/Game/Anims/Mixamo/Praying_4"),
+    (0.0, 100.0, "/Game/Anims/Mixamo/Magic_Heal"),
+    (50.0, 0.0, "/Game/Anims/Mixamo/Agony"),
+    (50.0, 50.0, "/Game/Anims/Mixamo/Spell_Casting"),
+    (50.0, 100.0, "/Game/Anims/Mixamo/Standing_2H_Magic_Area_Attack_02"),
+    (100.0, 0.0, "/Game/Anims/Mixamo/Roar"),
+    (100.0, 50.0, "/Game/Anims/Mixamo/House_Dancing"),
+    (100.0, 100.0, "/Game/Anims/Mixamo/House_Dancing_2"),
+]
 
 
-def import_pbr_textures():
-    sets = ["Basalt", "ObsidianPanel", "WetMirrorFloor", "KintsugiMarble"]
-    suffixes = ["Albedo", "Normal", "ORM", "Emissive"]
-    tasks = []
-    for s in sets:
-        for suf in suffixes:
-            fname = f"T_{s}_{suf}.png"
-            fpath = os.path.join(SRC_TEX_DIR, fname)
-            if not os.path.exists(fpath):
-                raise RuntimeError(f"Missing texture: {fpath}")
-            task = unreal.AssetImportTask()
-            task.filename = fpath
-            task.destination_path = "/Game/Textures"
-            task.destination_name = f"T_{s}_{suf}"
-            task.replace_existing = True
-            task.automated = True
-            task.save = True
-            tasks.append(task)
-
-    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
-
-    for s in sets:
-        n_tex = unreal.load_asset(f"/Game/Textures/T_{s}_Normal")
-        if n_tex:
-            n_tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
-            n_tex.set_editor_property("srgb", False)
-            EAL.save_asset(f"/Game/Textures/T_{s}_Normal")
-
-        orm_tex = unreal.load_asset(f"/Game/Textures/T_{s}_ORM")
-        if orm_tex:
-            orm_tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
-            orm_tex.set_editor_property("srgb", False)
-            EAL.save_asset(f"/Game/Textures/T_{s}_ORM")
-
-        for suf in ["Albedo", "Emissive"]:
-            EAL.save_asset(f"/Game/Textures/T_{s}_{suf}")
-    unreal.log("AETHER: Imported and saved 16 2K PBR textures.")
+def set_prop(obj, name, val):
+    try:
+        obj.set_editor_property(name, val)
+    except Exception as exc:
+        unreal.log_warning(f"AETHER: Property '{name}' on {type(obj).__name__}: {exc}")
 
 
 def create_or_replace_asset(path, name, asset_class, factory):
     full = f"{path}/{name}"
     if EAL.does_asset_exist(full):
         EAL.delete_asset(full)
-    return unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, path, asset_class, factory)
+    return AT.create_asset(name, path, asset_class, factory)
 
 
 def tex_sample_param(mat, name, tex_path, sampler_type, x, y):
@@ -79,167 +63,157 @@ def scalar_param(mat, name, val, x, y):
     return node
 
 
-def vec_param(mat, name, r, g, b, x, y):
+def vec_param(mat, name, r, g, b, x, y, a=1.0):
     node = MEL.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, x, y)
     node.set_editor_property("parameter_name", name)
-    node.set_editor_property("default_value", unreal.LinearColor(r, g, b, 1.0))
+    node.set_editor_property("default_value", unreal.LinearColor(float(r), float(g), float(b), float(a)))
     return node
 
 
-def uv_tiler(mat, tile_name, default_tile, x, y):
-    tc = MEL.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, x - 260, y)
-    tile = scalar_param(mat, tile_name, default_tile, x - 260, y + 110)
-    mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, x - 80, y + 40)
-    MEL.connect_material_expressions(tc, "", mul, "A")
-    MEL.connect_material_expressions(tile, "", mul, "B")
-    return mul
+def build_eve_material():
+    """High-detail MSM_SUBSURFACE shader preserving Eve's real face/hair/suit/finger normals."""
+    # Ensure normal map uses TC_NORMALMAP & linear
+    norm_tex = unreal.load_asset(EVE_NORM_PATH)
+    if norm_tex:
+        set_prop(norm_tex, "compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+        set_prop(norm_tex, "srgb", False)
+        EAL.save_asset(EVE_NORM_PATH)
 
+    mat = create_or_replace_asset("/Game/Materials", "M_AetherEve", unreal.Material, unreal.MaterialFactoryNew())
+    set_prop(mat, "used_with_skeletal_mesh", True)
+    set_prop(mat, "shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
 
-def build_arch_master_and_instances():
-    mat = create_or_replace_asset("/Game/Materials", "M_AetherArch", unreal.Material, unreal.MaterialFactoryNew())
-    uv = uv_tiler(mat, "UVTile", 2.0, -760, -100)
+    diff = tex_sample_param(mat, "HeroDiffuse", EVE_DIFF_PATH, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -640, -340)
+    nrm = tex_sample_param(mat, "HeroNormal", EVE_NORM_PATH, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, -640, -80)
+    spec = tex_sample_param(mat, "HeroSpec", EVE_SPEC_PATH, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -640, 180)
 
-    alb_tex = tex_sample_param(mat, "AlbedoTex", "/Game/Textures/T_Basalt_Albedo", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -480, -340)
-    nrm_tex = tex_sample_param(mat, "NormalTex", "/Game/Textures/T_Basalt_Normal", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, -480, -100)
-    orm_tex = tex_sample_param(mat, "ORMTex", "/Game/Textures/T_Basalt_ORM", unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, -480, 140)
-    ems_tex = tex_sample_param(mat, "EmissiveTex", "/Game/Textures/T_Basalt_Emissive", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -480, 380)
+    # Desaturate diffuse cleanly for sculptural cyber-porcelain while native_cinema keeps full color
+    desat = MEL.create_material_expression(mat, unreal.MaterialExpressionDesaturation, -400, -280)
+    desat_amt = scalar_param(mat, "DesaturateAmt", 0.85, -620, -460)
+    MEL.connect_material_expressions(diff, "RGB", desat, "")
+    MEL.connect_material_expressions(desat_amt, "", desat, "Fraction")
 
-    for node in (alb_tex, nrm_tex, orm_tex, ems_tex):
-        MEL.connect_material_expressions(uv, "", node, "UVs")
+    base_tint = vec_param(mat, "BaseTint", 0.68, 0.66, 0.64, -400, -460)
+    tint_mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -180, -300)
+    MEL.connect_material_expressions(desat, "", tint_mul, "A")
+    MEL.connect_material_expressions(base_tint, "RGB", tint_mul, "B")
 
-    tint = vec_param(mat, "BaseTint", 0.35, 0.35, 0.38, -220, -440)
-    alb_mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -40, -340)
-    MEL.connect_material_expressions(alb_tex, "RGB", alb_mul, "A")
-    MEL.connect_material_expressions(tint, "RGB", alb_mul, "B")
-    MEL.connect_material_property(alb_mul, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    tint_blend = scalar_param(mat, "TintBlend", 0.72, -180, -480)
+    base_lerp = MEL.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, 20, -320)
+    MEL.connect_material_expressions(diff, "RGB", base_lerp, "A")
+    MEL.connect_material_expressions(tint_mul, "", base_lerp, "B")
+    MEL.connect_material_expressions(tint_blend, "", base_lerp, "Alpha")
 
-    rough_mul_p = scalar_param(mat, "RoughnessMul", 1.0, -220, 80)
-    rough_mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -40, 110)
-    MEL.connect_material_expressions(orm_tex, "G", rough_mul, "A")
-    MEL.connect_material_expressions(rough_mul_p, "", rough_mul, "B")
+    # Lift dark areas slightly so face/suit stay sculpted under chiaroscuro rim light
+    alb_lift = scalar_param(mat, "AlbedoGain", 1.15, 20, -180)
+    base_out = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, 200, -300)
+    MEL.connect_material_expressions(base_lerp, "", base_out, "A")
+    MEL.connect_material_expressions(alb_lift, "", base_out, "B")
+    MEL.connect_material_property(base_out, "", unreal.MaterialProperty.MP_BASE_COLOR)
 
-    metal_mul_p = scalar_param(mat, "MetallicMul", 1.0, -220, 220)
-    metal_mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -40, 220)
-    MEL.connect_material_expressions(orm_tex, "B", metal_mul, "A")
-    MEL.connect_material_expressions(metal_mul_p, "", metal_mul, "B")
-
-    MEL.connect_material_property(orm_tex, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
-    MEL.connect_material_property(rough_mul, "", unreal.MaterialProperty.MP_ROUGHNESS)
-    MEL.connect_material_property(metal_mul, "", unreal.MaterialProperty.MP_METALLIC)
-    MEL.connect_material_property(nrm_tex, "RGB", unreal.MaterialProperty.MP_NORMAL)
-
-    ems_col = vec_param(mat, "EmissiveColor", 1.0, 0.45, 0.10, -220, 480)
-    ems_int = scalar_param(mat, "EmissiveIntensity", 4.0, -220, 620)
-    ems_m1 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -40, 420)
-    ems_m2 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, 140, 480)
-    MEL.connect_material_expressions(ems_tex, "RGB", ems_m1, "A")
-    MEL.connect_material_expressions(ems_col, "RGB", ems_m1, "B")
-    MEL.connect_material_expressions(ems_m1, "", ems_m2, "A")
-    MEL.connect_material_expressions(ems_int, "", ems_m2, "B")
-    MEL.connect_material_property(ems_m2, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-
-    MEL.recompile_material(mat)
-    EAL.save_asset("/Game/Materials/M_AetherArch")
-
-    # Create 4 crisp PBR Material Instances
-    specs = [
-        ("MI_Basalt", "Basalt", (0.38, 0.38, 0.42), 1.0, 1.0, 2.0),
-        ("MI_ObsidianPanel", "ObsidianPanel", (0.28, 0.29, 0.33), 0.9, 1.15, 2.5),
-        ("MI_Kintsugi", "KintsugiMarble", (0.35, 0.35, 0.38), 0.85, 1.0, 1.8),
-        ("MI_LiquidChrome", "WetMirrorFloor", (0.88, 0.90, 0.94), 0.18, 4.8, 1.5),
-    ]
-    for mi_name, tex_set, tint_rgb, r_mul, m_mul, uv_tile in specs:
-        mi = create_or_replace_asset("/Game/Materials", mi_name, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
-        MEL.set_material_instance_parent(mi, mat)
-        for p_name, suf in [("AlbedoTex", "Albedo"), ("NormalTex", "Normal"), ("ORMTex", "ORM"), ("EmissiveTex", "Emissive")]:
-            t = unreal.load_asset(f"/Game/Textures/T_{tex_set}_{suf}")
-            if t:
-                MEL.set_material_instance_texture_parameter_value(mi, p_name, t)
-        MEL.set_material_instance_vector_parameter_value(mi, "BaseTint", unreal.LinearColor(*tint_rgb, 1.0))
-        MEL.set_material_instance_scalar_parameter_value(mi, "RoughnessMul", r_mul)
-        MEL.set_material_instance_scalar_parameter_value(mi, "MetallicMul", m_mul)
-        MEL.set_material_instance_scalar_parameter_value(mi, "UVTile", uv_tile)
-        MEL.update_material_instance(mi)
-        EAL.save_asset(f"/Game/Materials/{mi_name}")
-
-
-def build_floor_material():
-    mat = create_or_replace_asset("/Game/Materials", "M_AetherFloor", unreal.Material, unreal.MaterialFactoryNew())
-    uv = uv_tiler(mat, "UVTile", 10.0, -760, -100)
-    alb = tex_sample_param(mat, "AlbedoTex", "/Game/Textures/T_WetMirrorFloor_Albedo", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -480, -320)
-    nrm = tex_sample_param(mat, "NormalTex", "/Game/Textures/T_WetMirrorFloor_Normal", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, -480, -80)
-    orm = tex_sample_param(mat, "ORMTex", "/Game/Textures/T_WetMirrorFloor_ORM", unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, -480, 160)
-    for node in (alb, nrm, orm):
-        MEL.connect_material_expressions(uv, "", node, "UVs")
-
-    tint = vec_param(mat, "FloorTint", 0.08, 0.08, 0.10, -220, -400)
-    alb_mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -40, -320)
-    MEL.connect_material_expressions(alb, "RGB", alb_mul, "A")
-    MEL.connect_material_expressions(tint, "RGB", alb_mul, "B")
-    MEL.connect_material_property(alb_mul, "", unreal.MaterialProperty.MP_BASE_COLOR)
-
-    r_mul_p = scalar_param(mat, "RoughnessMul", 0.45, -220, 140)
-    r_mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -40, 140)
-    MEL.connect_material_expressions(orm, "G", r_mul, "A")
+    # Roughness from specular map: Clamp((1.0 - Spec.R * 0.55) * RoughnessMul, 0.10, 0.85)
+    sp_scale = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -400, 140)
+    set_prop(sp_scale, "r", 0.55)
+    sp_mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -240, 180)
+    MEL.connect_material_expressions(spec, "R", sp_mul, "A")
+    MEL.connect_material_expressions(sp_scale, "", sp_mul, "B")
+    one_m = MEL.create_material_expression(mat, unreal.MaterialExpressionOneMinus, -80, 180)
+    MEL.connect_material_expressions(sp_mul, "", one_m, "")
+    r_mul_p = scalar_param(mat, "RoughnessMul", 0.52, -80, 300)
+    r_mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, 80, 200)
+    MEL.connect_material_expressions(one_m, "", r_mul, "A")
     MEL.connect_material_expressions(r_mul_p, "", r_mul, "B")
-    MEL.connect_material_property(r_mul, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    r_clamp = MEL.create_material_expression(mat, unreal.MaterialExpressionClamp, 240, 200)
+    set_prop(r_clamp, "min_default", 0.10)
+    set_prop(r_clamp, "max_default", 0.85)
+    MEL.connect_material_expressions(r_mul, "", r_clamp, "")
+    MEL.connect_material_property(r_clamp, "", unreal.MaterialProperty.MP_ROUGHNESS)
 
-    metal_p = scalar_param(mat, "Metallic", 0.28, -220, 260)
+    metal_p = scalar_param(mat, "Metallic", 0.08, -80, 420)
     MEL.connect_material_property(metal_p, "", unreal.MaterialProperty.MP_METALLIC)
     MEL.connect_material_property(nrm, "RGB", unreal.MaterialProperty.MP_NORMAL)
 
-    MEL.recompile_material(mat)
-    EAL.save_asset("/Game/Materials/M_AetherFloor")
+    # Physical Subsurface Scattering (zero unmasked Fresnel emissive)
+    sss_tint = vec_param(mat, "SubsurfaceTint", 0.96, 0.84, 0.76, -220, 520)
+    sss_w = scalar_param(mat, "SubsurfaceWeight", 0.42, -220, 660)
+    sss_mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, 20, 560)
+    MEL.connect_material_expressions(sss_tint, "RGB", sss_mul, "A")
+    MEL.connect_material_expressions(sss_w, "", sss_mul, "B")
+    MEL.connect_material_property(sss_mul, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
 
-
-def build_hero_material():
-    mat = create_or_replace_asset("/Game/Materials", "M_AetherHero", unreal.Material, unreal.MaterialFactoryNew())
-    set_prop(mat, "used_with_skeletal_mesh", True)
-    nrm = tex_sample_param(mat, "HeroNormal", "/Game/Characters/Mannequins/Textures/Quinn/T_Quinn_01_N", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, -480, -120)
-    mra = tex_sample_param(mat, "HeroMRA", "/Game/Characters/Mannequins/Textures/Quinn/T_Quinn_01_MRA", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR, -480, 60)
-    seam_uv = uv_tiler(mat, "SeamTile", 2.0, -760, 260)
-    seam_tex = tex_sample_param(mat, "SeamTex", "/Game/Textures/T_KintsugiMarble_Emissive", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -480, 260)
-    MEL.connect_material_expressions(seam_uv, "", seam_tex, "UVs")
-
-    base_col = vec_param(mat, "BaseTint", 0.05, 0.055, 0.065, -200, -340)
-    metal_p = scalar_param(mat, "Metallic", 0.90, -240, -200)
-    rough_p = scalar_param(mat, "Roughness", 0.55, -240, -80)
-    metal_mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -40, -160)
-    rough_mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -40, -20)
-    MEL.connect_material_expressions(mra, "R", metal_mul, "A")
-    MEL.connect_material_expressions(metal_p, "", metal_mul, "B")
-    MEL.connect_material_expressions(mra, "G", rough_mul, "A")
-    MEL.connect_material_expressions(rough_p, "", rough_mul, "B")
-
-    MEL.connect_material_property(base_col, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
-    MEL.connect_material_property(metal_mul, "", unreal.MaterialProperty.MP_METALLIC)
-    MEL.connect_material_property(rough_mul, "", unreal.MaterialProperty.MP_ROUGHNESS)
-    MEL.connect_material_property(mra, "B", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
-    MEL.connect_material_property(nrm, "RGB", unreal.MaterialProperty.MP_NORMAL)
-
-    ems_col = vec_param(mat, "SeamColor", 1.0, 0.45, 0.10, -260, 340)
-    ems_int = scalar_param(mat, "SeamIntensity", 6.0, -260, 460)
-    fres = MEL.create_material_expression(mat, unreal.MaterialExpressionFresnel, -260, 600)
-    set_prop(fres, "exponent", 4.5)
-    rim_mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -80, 560)
-    rim_pow = scalar_param(mat, "RimBoost", 0.22, -260, 720)
-    MEL.connect_material_expressions(fres, "", rim_mul, "A")
-    MEL.connect_material_expressions(rim_pow, "", rim_mul, "B")
-
-    seam_add = MEL.create_material_expression(mat, unreal.MaterialExpressionAdd, -80, 240)
-    MEL.connect_material_expressions(seam_tex, "RGB", seam_add, "A")
-    MEL.connect_material_expressions(rim_mul, "", seam_add, "B")
-
-    m1 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, 80, 300)
-    m2 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, 240, 360)
-    MEL.connect_material_expressions(seam_add, "", m1, "A")
-    MEL.connect_material_expressions(ems_col, "RGB", m1, "B")
-    MEL.connect_material_expressions(m1, "", m2, "A")
-    MEL.connect_material_expressions(ems_int, "", m2, "B")
-    MEL.connect_material_property(m2, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    sss_op = scalar_param(mat, "SubsurfaceOpacity", 0.28, -220, 780)
+    op_inv = MEL.create_material_expression(mat, unreal.MaterialExpressionOneMinus, 20, 780)
+    MEL.connect_material_expressions(sss_op, "", op_inv, "")
+    op_clamp = MEL.create_material_expression(mat, unreal.MaterialExpressionClamp, 200, 780)
+    set_prop(op_clamp, "min_default", 0.25)
+    set_prop(op_clamp, "max_default", 0.98)
+    MEL.connect_material_expressions(op_inv, "", op_clamp, "")
+    MEL.connect_material_property(op_clamp, "", unreal.MaterialProperty.MP_OPACITY)
 
     MEL.recompile_material(mat)
-    EAL.save_asset("/Game/Materials/M_AetherHero")
+    EAL.save_asset("/Game/Materials/M_AetherEve")
+    unreal.log("AETHER: Built /Game/Materials/M_AetherEve cleanly.")
+
+
+def build_performance_blendspace():
+    """Builds 2D 3x3 Mixamo mocap BlendSpace: X=Energy(0..100), Y=Valence(0..100)."""
+    skel = unreal.load_asset(EVE_SKEL_PATH)
+    eve_mesh = unreal.load_asset(EVE_MESH_PATH)
+    if not skel:
+        raise RuntimeError(f"Missing skeleton: {EVE_SKEL_PATH}")
+
+    EAL.make_directory("/Game/Anims")
+    factory = unreal.BlendSpaceFactoryNew()
+    factory.set_editor_property("target_skeleton", skel)
+    if eve_mesh:
+        factory.set_editor_property("preview_skeletal_mesh", eve_mesh)
+
+    bs = create_or_replace_asset("/Game/Anims", "BS_AetherPerformance", unreal.BlendSpace, factory)
+    set_prop(bs, "loop", True)
+    set_prop(bs, "interpolate_using_grid", True)
+    set_prop(bs, "target_weight_interpolation_speed_per_sec", 1.15)
+    set_prop(bs, "target_weight_interpolation_ease_in_out", True)
+
+    p_energy = unreal.BlendParameter()
+    p_energy.set_editor_property("display_name", "Energy")
+    p_energy.set_editor_property("min", 0.0)
+    p_energy.set_editor_property("max", 100.0)
+    p_energy.set_editor_property("grid_num", 2)
+    p_energy.set_editor_property("snap_to_grid", True)
+
+    p_valence = unreal.BlendParameter()
+    p_valence.set_editor_property("display_name", "Valence")
+    p_valence.set_editor_property("min", 0.0)
+    p_valence.set_editor_property("max", 100.0)
+    p_valence.set_editor_property("grid_num", 2)
+    p_valence.set_editor_property("snap_to_grid", True)
+
+    p_unused = unreal.BlendParameter()
+    p_unused.set_editor_property("display_name", "None")
+    p_unused.set_editor_property("min", 0.0)
+    p_unused.set_editor_property("max", 100.0)
+    p_unused.set_editor_property("grid_num", 1)
+
+    set_prop(bs, "blend_parameters", [p_energy, p_valence, p_unused])
+
+    samples = []
+    for ex, vy, anim_path in BLENDSPACE_GRID:
+        seq = unreal.load_asset(anim_path)
+        if not seq:
+            unreal.log_warning(f"AETHER BS: Missing clip {anim_path}")
+            continue
+        samp = unreal.BlendSample()
+        samp.set_editor_property("animation", seq)
+        samp.set_editor_property("sample_value", unreal.Vector(ex, vy, 0.0))
+        samp.set_editor_property("rate_scale", 1.0)
+        samp.set_editor_property("include_in_analyse_all", False)
+        samples.append(samp)
+
+    set_prop(bs, "sample_data", samples)
+    EAL.save_asset("/Game/Anims/BS_AetherPerformance")
+    verified_count = len(bs.get_editor_property("sample_data"))
+    unreal.log(f"AETHER BS: Saved /Game/Anims/BS_AetherPerformance with {verified_count} samples.")
+    return bs
 
 
 def spawn_actor(cls, label, loc, rot=unreal.Rotator(0, 0, 0), scale=unreal.Vector(1, 1, 1), tag=None):
@@ -251,184 +225,182 @@ def spawn_actor(cls, label, loc, rot=unreal.Rotator(0, 0, 0), scale=unreal.Vecto
     return actor
 
 
-def set_prop(obj, name, val):
-    try:
-        obj.set_editor_property(name, val)
-    except Exception as e:
-        unreal.log_warning(f"AETHER: Property '{name}' on {type(obj).__name__}: {e}")
-
-
-def build_poseable_hero_bp():
-    EAL.make_directory("/Game/Blueprints")
-    bp_path = "/Game/Blueprints/BP_AetherHero"
-    if EAL.does_asset_exist(bp_path):
-        EAL.delete_asset(bp_path)
-    factory = unreal.BlueprintFactory()
-    factory.set_editor_property("parent_class", unreal.Actor)
-    bp = unreal.AssetToolsHelpers.get_asset_tools().create_asset("BP_AetherHero", "/Game/Blueprints", unreal.Blueprint, factory)
-
-    sub_sys = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
-    handles = sub_sys.k2_gather_subobject_data_for_blueprint(bp)
-    params = unreal.AddNewSubobjectParams(
-        parent_handle=handles[0],
-        new_class=unreal.PoseableMeshComponent,
-        blueprint_context=bp,
-    )
-    new_h, fail_reason = sub_sys.add_new_subobject(params)
-    unreal.log(f"AETHER BP: Added PoseableMeshComponent (fail='{fail_reason}')")
-    unreal.BlueprintEditorLibrary.compile_blueprint(bp)
-    EAL.save_asset(bp_path)
-    return bp
-
-
-def build_stage_level(hero_bp):
-    level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+def build_stage_level(bs_asset):
     EAL.make_directory("/Game/Maps")
     if EAL.does_asset_exist("/Game/Maps/AetherStage"):
         EAL.delete_asset("/Game/Maps/AetherStage")
     world = unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
-    _ = level_sub
 
-    # 1. Volumetric Fog with pure black inscattering so the void stays #000000
+    # 1. Pure Infinite Black Volumetric Fog (#000000 void, crisp diagonal beam scatter)
     fog = spawn_actor(unreal.ExponentialHeightFog, "AetherFog", unreal.Vector(0, 0, 0))
     fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
-    set_prop(fc, "fog_density", 0.017)
-    set_prop(fc, "fog_height_falloff", 0.25)
+    set_prop(fc, "fog_density", 0.015)
+    set_prop(fc, "fog_height_falloff", 0.28)
     set_prop(fc, "fog_inscattering_luminance", unreal.LinearColor(0.0, 0.0, 0.0, 1.0))
     set_prop(fc, "enable_volumetric_fog", True)
-    set_prop(fc, "volumetric_fog_scattering_distribution", 0.74)
+    set_prop(fc, "volumetric_fog_scattering_distribution", 0.78)
     set_prop(fc, "volumetric_fog_albedo", unreal.Color(255, 255, 255, 255))
-    set_prop(fc, "volumetric_fog_extinction_scale", 0.70)
-    set_prop(fc, "volumetric_fog_distance", 9500.0)
+    set_prop(fc, "volumetric_fog_extinction_scale", 0.85)
+    set_prop(fc, "volumetric_fog_distance", 9000.0)
 
-    # 2. Unbound PostProcessVolume (Lumen GI & Reflections + Manual EV100 + AgX-style tone)
+    # 2. Unbound PostProcessVolume (AgX black clamp + Lumen GI & Reflections + subtle film finish)
     ppv = spawn_actor(unreal.PostProcessVolume, "AetherPostProcess", unreal.Vector(0, 0, 0))
     set_prop(ppv, "unbound", True)
     s = ppv.get_editor_property("settings")
     set_prop(s, "override_auto_exposure_method", True)
     set_prop(s, "auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL)
     set_prop(s, "override_auto_exposure_bias", True)
-    set_prop(s, "auto_exposure_bias", 0.0)
+    set_prop(s, "auto_exposure_bias", 0.25)
+    set_prop(s, "override_film_toe", True)
+    set_prop(s, "film_toe", 0.56)
+    set_prop(s, "override_film_slope", True)
+    set_prop(s, "film_slope", 0.90)
+    set_prop(s, "override_film_shoulder", True)
+    set_prop(s, "film_shoulder", 0.26)
+    set_prop(s, "override_film_black_clip", True)
+    set_prop(s, "film_black_clip", 0.005)
+    set_prop(s, "override_color_contrast", True)
+    set_prop(s, "color_contrast", unreal.Vector4(1.04, 1.04, 1.04, 1.0))
+    set_prop(s, "override_color_contrast_shadows", True)
+    set_prop(s, "color_contrast_shadows", unreal.Vector4(1.08, 1.08, 1.08, 1.0))
     set_prop(s, "override_bloom_intensity", True)
-    set_prop(s, "bloom_intensity", 0.35)
+    set_prop(s, "bloom_intensity", 0.28)
     set_prop(s, "override_bloom_threshold", True)
-    set_prop(s, "bloom_threshold", 1.2)
+    set_prop(s, "bloom_threshold", 1.35)
     set_prop(s, "override_vignette_intensity", True)
-    set_prop(s, "vignette_intensity", 0.42)
+    set_prop(s, "vignette_intensity", 0.48)
+    set_prop(s, "override_film_grain_intensity", True)
+    set_prop(s, "film_grain_intensity", 0.14)
+    set_prop(s, "override_scene_fringe_intensity", True)
+    set_prop(s, "scene_fringe_intensity", 0.25)
     set_prop(s, "override_dynamic_global_illumination_method", True)
     set_prop(s, "dynamic_global_illumination_method", unreal.DynamicGlobalIlluminationMethod.LUMEN)
     set_prop(s, "override_reflection_method", True)
     set_prop(s, "reflection_method", unreal.ReflectionMethod.LUMEN)
     set_prop(ppv, "settings", s)
 
-    # 3. Flooded Mirror Obsidian Floor (220m x 220m, Movable for runtime material swaps)
+    # 3. Horizonless Rippling Obsidian Mirror Floor (220m x 220m)
     plane_mesh = unreal.load_asset("/Engine/BasicShapes/Plane")
     floor_mat = unreal.load_asset("/Game/Materials/M_AetherFloor")
     floor = spawn_actor(unreal.StaticMeshActor, "AetherFloor", unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0), unreal.Vector(220, 220, 1))
-    smc = floor.static_mesh_component
-    set_prop(smc, "mobility", unreal.ComponentMobility.MOVABLE)
-    smc.set_static_mesh(plane_mesh)
-    smc.set_material(0, floor_mat)
+    f_smc = floor.static_mesh_component
+    set_prop(f_smc, "mobility", unreal.ComponentMobility.MOVABLE)
+    f_smc.set_static_mesh(plane_mesh)
+    if floor_mat:
+        f_smc.set_material(0, floor_mat)
 
-    # 4. Hidden Skeletal Animation Driver (always runs calm MM_Idle — NEVER combat/punching!)
-    hero_mesh = unreal.load_asset("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple")
-    hero_anim = unreal.load_asset("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle")
-    hero_mat = unreal.load_asset("/Game/Materials/M_AetherHero")
-    hero = spawn_actor(unreal.SkeletalMeshActor, "AetherHero", unreal.Vector(0, 0, -50000), unreal.Rotator(0, 0, -90), unreal.Vector(3.8, 3.8, 3.8))
-    hero.set_actor_hidden_in_game(True)
+    # 4. Directly Visible Real Eve SkeletalMeshActor (NO mannequin, NO PoseableMeshComponent)
+    eve_mesh = unreal.load_asset(EVE_MESH_PATH)
+    eve_mat = unreal.load_asset("/Game/Materials/M_AetherEve")
+    hero = spawn_actor(unreal.SkeletalMeshActor, "AetherHero", unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 90), unreal.Vector(1.8, 1.8, 1.8))
     skc = hero.skeletal_mesh_component
     set_prop(skc, "mobility", unreal.ComponentMobility.MOVABLE)
-    skc.set_skinned_asset_and_update(hero_mesh)
-    for slot_idx in range(skc.get_num_materials()):
-        skc.set_material(slot_idx, hero_mat)
-    skc.set_update_animation_in_editor(True)
-    skc.set_animation_mode(unreal.AnimationMode.ANIMATION_SINGLE_NODE)
-    skc.play_animation(hero_anim, True)
-    skc.set_play_rate(0.35)
+    set_prop(
+        skc,
+        "visibility_based_anim_tick_option",
+        unreal.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES,
+    )
+    if eve_mesh:
+        skc.set_skinned_asset_and_update(eve_mesh)
+        if eve_mat:
+            for i in range(skc.get_num_materials()):
+                skc.set_material(i, eve_mat)
+    if bs_asset:
+        skc.set_animation_mode(unreal.AnimationMode.ANIMATION_SINGLE_NODE)
+        skc.override_animation_data(bs_asset, True, True, 0.0, 1.0)
 
-    # 4b. Visible Poseable Hero Actor driven by mood choreography + skeletal breathing pose
-    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    pose_actor = eas.spawn_actor_from_object(hero_bp, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, -90))
-    pose_actor.set_actor_label("AetherHeroPoseable")
-    pose_actor.set_actor_scale3d(unreal.Vector(3.8, 3.8, 3.8))
-    pose_actor.tags = ["AetherHeroPoseable"]
-    pmc = pose_actor.get_component_by_class(unreal.PoseableMeshComponent)
-    if pmc:
-        set_prop(pmc, "mobility", unreal.ComponentMobility.MOVABLE)
-        pmc.set_skinned_asset_and_update(hero_mesh)
-        for slot_idx in range(pmc.get_num_materials()):
-            pmc.set_material(slot_idx, hero_mat)
+    # 5. Optional single thin Eclipse Ring (hidden by default in pure void mode)
+    ring_mesh = unreal.load_asset("/Game/Meshes/SM_KineticRing")
+    ring_mi = unreal.load_asset("/Game/Materials/MI_BrushedSilver")
+    if ring_mesh:
+        ring = spawn_actor(unreal.StaticMeshActor, "AetherEclipseRing", unreal.Vector(-260, 0, 210), unreal.Rotator(0, 0, 0), unreal.Vector(0.75, 0.75, 0.75))
+        r_smc = ring.static_mesh_component
+        set_prop(r_smc, "mobility", unreal.ComponentMobility.MOVABLE)
+        r_smc.set_static_mesh(ring_mesh)
+        if ring_mi:
+            r_smc.set_material(0, ring_mi)
+        ring.set_actor_hidden_in_game(True)
 
-    # 4c. Sculpted Octagonal Stage Plinth under Hero
-    plinth_mesh = unreal.load_asset("/Game/Meshes/SM_HeroPlinth")
-    plinth_mi = unreal.load_asset("/Game/Materials/MI_ObsidianPanel")
-    plinth = spawn_actor(unreal.StaticMeshActor, "AetherPlinth", unreal.Vector(0, 0, -88), unreal.Rotator(0, 0, 0), unreal.Vector(1, 1, 1))
-    psmc0 = plinth.static_mesh_component
-    set_prop(psmc0, "mobility", unreal.ComponentMobility.MOVABLE)
-    psmc0.set_static_mesh(plinth_mesh)
-    psmc0.set_material(0, plinth_mi)
+    # 6. Soft Gaussian Bokeh Micro-Dust Field
+    dust_mesh = unreal.load_asset("/Game/Meshes/SM_VolumetricDust")
+    dust_mat = unreal.load_asset("/Game/Materials/M_AetherDust")
+    if dust_mesh:
+        dust_actor = spawn_actor(unreal.StaticMeshActor, "AetherDustField", unreal.Vector(0, 0, 0))
+        d_smc = dust_actor.static_mesh_component
+        set_prop(d_smc, "mobility", unreal.ComponentMobility.MOVABLE)
+        set_prop(d_smc, "cast_shadow", False)
+        d_smc.set_static_mesh(dust_mesh)
+        if dust_mat:
+            d_smc.set_material(0, dust_mat)
 
-    # 5. 6 Movable Volumetric Spot/Rect Stage Lights
-    for i in range(6):
-        if i < 5:
-            lt = spawn_actor(unreal.SpotLight, f"AetherLight_{i}", unreal.Vector(-1600, 0, 1200))
-            lc = lt.get_component_by_class(unreal.SpotLightComponent)
-            set_prop(lc, "mobility", unreal.ComponentMobility.MOVABLE)
-            set_prop(lc, "intensity_units", unreal.LightUnits.CANDELAS)
-            set_prop(lc, "intensity", 340000.0 if i == 0 else 0.0)
-            set_prop(lc, "attenuation_radius", 8000.0)
-            set_prop(lc, "outer_cone_angle", 32.0)
-            set_prop(lc, "inner_cone_angle", 12.0)
-            set_prop(lc, "volumetric_scattering_intensity", 8.0)
-            set_prop(lc, "cast_volumetric_shadow", True)
-        else:
-            lt = spawn_actor(unreal.RectLight, f"AetherLight_{i}", unreal.Vector(0, 0, 1600))
+    # 7. Pure Void 8-Fixture Concert Lighting Plot (zero boxy slabs blocking beams)
+    light_defs = [
+        # (idx, kind, pos_cm, tgt_cm, intensity_cd, outer_cone, inner_cone, vol, cast_vol_shadow)
+        (0, "spot", (-750, 0, 760), (0, 0, 140), 240000.0, 24.0, 7.0, 3.0, True),
+        (1, "spot", (-350, -580, 980), (0, 0, 140), 185000.0, 26.0, 8.0, 3.4, True),
+        (2, "spot", (-350, 580, 980), (0, 0, 140), 185000.0, 26.0, 8.0, 3.4, True),
+        (3, "spot", (-150, -1550, 1600), (50, 60, 0), 520000.0, 16.0, 5.0, 3.8, True),
+        (4, "spot", (-150, 1550, 1600), (50, -60, 0), 520000.0, 16.0, 5.0, 3.8, True),
+        # Soft overhead Caravaggio key sculpting Eve's real face, cheekbones, and hands
+        (5, "rect", (180, 0, 780), (0, 0, 185), 80000.0, 0.0, 0.0, 1.6, False),
+        (6, "spot", (-380, -380, 95), (0, 0, 185), 85000.0, 24.0, 6.0, 1.8, False),
+        (7, "spot", (-380, 380, 95), (0, 0, 185), 85000.0, 24.0, 6.0, 1.8, False),
+    ]
+    for idx, kind, pos, tgt, inten, outer, inner, vol, cvs in light_defs:
+        p_vec = unreal.Vector(*pos)
+        t_vec = unreal.Vector(*tgt)
+        rot = unreal.MathLibrary.find_look_at_rotation(p_vec, t_vec)
+        if kind == "rect":
+            lt = spawn_actor(unreal.RectLight, f"AetherLight_{idx}", p_vec, rot)
             lc = lt.get_component_by_class(unreal.RectLightComponent)
             set_prop(lc, "mobility", unreal.ComponentMobility.MOVABLE)
             set_prop(lc, "intensity_units", unreal.LightUnits.CANDELAS)
-            set_prop(lc, "intensity", 0.0)
-            set_prop(lc, "attenuation_radius", 8000.0)
-            set_prop(lc, "source_width", 1400.0)
+            set_prop(lc, "intensity", inten)
+            set_prop(lc, "attenuation_radius", 6500.0)
+            set_prop(lc, "source_width", 360.0)
             set_prop(lc, "source_height", 140.0)
-            set_prop(lc, "volumetric_scattering_intensity", 3.0)
+            set_prop(lc, "barn_door_angle", 28.0)
+            set_prop(lc, "barn_door_length", 45.0)
+            set_prop(lc, "volumetric_scattering_intensity", vol)
+        else:
+            lt = spawn_actor(unreal.SpotLight, f"AetherLight_{idx}", p_vec, rot)
+            lc = lt.get_component_by_class(unreal.SpotLightComponent)
+            set_prop(lc, "mobility", unreal.ComponentMobility.MOVABLE)
+            set_prop(lc, "intensity_units", unreal.LightUnits.CANDELAS)
+            set_prop(lc, "intensity", inten)
+            set_prop(lc, "attenuation_radius", 7500.0)
+            set_prop(lc, "outer_cone_angle", outer)
+            set_prop(lc, "inner_cone_angle", inner)
+            set_prop(lc, "volumetric_scattering_intensity", vol)
+            set_prop(lc, "cast_volumetric_shadow", cvs)
 
-    # 6. Pre-spawned Pool of 48 Movable Architecture Actors for zero-hitch -game scene swaps
-    cube_mesh = unreal.load_asset("/Engine/BasicShapes/Cube")
-    arch_mi = unreal.load_asset("/Game/Materials/MI_ObsidianPanel")
-    for i in range(48):
-        pa = spawn_actor(
-            unreal.StaticMeshActor,
-            f"AetherArchPool_{i:02d}",
-            unreal.Vector(0, 0, -50000),
-            unreal.Rotator(0, 0, 0),
-            unreal.Vector(1, 1, 1),
-            tag="AetherArchPool",
-        )
-        psmc = pa.static_mesh_component
-        set_prop(psmc, "mobility", unreal.ComponentMobility.MOVABLE)
-        psmc.set_static_mesh(cube_mesh)
-        psmc.set_material(0, arch_mi)
-        pa.set_actor_hidden_in_game(True)
-
-    # 7. CineCameraActor aimed low-angle up at the grounded Hero
-    cam = spawn_actor(unreal.CineCameraActor, "AetherCam", unreal.Vector(1950, 0, 140))
+    # 8. Full-Frame Cinema Camera aimed cleanly at 3.2m Eve
+    cam = spawn_actor(unreal.CineCameraActor, "AetherCam", unreal.Vector(820, 0, 120))
     cc = cam.get_cine_camera_component()
-    set_prop(cc, "current_focal_length", 21.0)
-    set_prop(cc, "focus_settings", unreal.CameraFocusSettings(focus_method=unreal.CameraFocusMethod.DISABLE))
-    cam.set_actor_rotation(unreal.MathLibrary.find_look_at_rotation(unreal.Vector(1950, 0, 140), unreal.Vector(0, 0, 320)), False)
+    set_prop(cc, "filmback", unreal.CameraFilmbackSettings(sensor_width=36.0, sensor_height=20.25))
+    set_prop(cc, "current_focal_length", 24.0)
+    set_prop(cc, "current_aperture", 2.8)
+    set_prop(
+        cc,
+        "focus_settings",
+        unreal.CameraFocusSettings(
+            focus_method=unreal.CameraFocusMethod.MANUAL,
+            manual_focus_distance=825.0,
+        ),
+    )
+    cam.set_actor_rotation(
+        unreal.MathLibrary.find_look_at_rotation(unreal.Vector(820, 0, 120), unreal.Vector(0, 0, 165)),
+        False,
+    )
 
     unreal.EditorLoadingAndSavingUtils.save_map(world, "/Game/Maps/AetherStage")
-    unreal.log("AETHER: Saved /Game/Maps/AetherStage cleanly.")
+    unreal.log("AETHER: Saved v6.2 pure-void Eve + BlendSpace /Game/Maps/AetherStage cleanly.")
 
 
 def main():
-    import_pbr_textures()
-    build_meshes.build_all_meshes()
-    build_arch_master_and_instances()
-    build_floor_material()
-    build_hero_material()
-    hero_bp = build_poseable_hero_bp()
-    build_stage_level(hero_bp)
+    build_eve_material()
+    bs = build_performance_blendspace()
+    build_stage_level(bs)
     unreal.log("AETHER: Setup complete!")
 
 

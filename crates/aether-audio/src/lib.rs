@@ -79,7 +79,16 @@ pub fn classify_mood(
     vocal_env: f32,
     brightness: f32,
     harmonicity: f32,
+    pulse_activity: f32,
 ) -> Mood {
+    // Strict ambient gate: beatless / ambient music (no real drums) NEVER enters Euphoric, Aggressive, Tension, or Hypnotic
+    if pulse_activity < 0.28 {
+        if brightness < 0.42 || vocal_env > 0.22 {
+            return Mood::Melancholic;
+        }
+        return Mood::Ethereal;
+    }
+
     match section {
         Section::Break => {
             if vocal_env > 0.25 || harmonicity > 0.45 {
@@ -129,6 +138,7 @@ pub struct AudioState {
     pub mood: Mood,
     pub brightness: f32,
     pub harmonicity: f32,
+    pub pulse_activity: f32,
     /// Crossfaded section weights `[Intro, Build, Drop, Break]`.
     pub section_weights: [f32; 4],
     pub section_override: Option<Section>,
@@ -159,6 +169,7 @@ impl Default for AudioState {
             mood: Mood::Ethereal,
             brightness: 0.35,
             harmonicity: 0.55,
+            pulse_activity: 0.0,
             section_weights: [1.0, 0.0, 0.0, 0.0],
             section_override: None,
             section_held: false,
@@ -359,6 +370,7 @@ fn run_audio_loop(
     let mut section_det = section::SectionDetector::new();
     let mut sample_buf = vec![0.0f32; dsp::FFT_SIZE];
     let mut fake_time = 0.0f32;
+    let mut pulse_activity = 0.0f32;
 
     let tick = Duration::from_micros(8333); // ~120 Hz analysis rate
     let mut last = Instant::now();
@@ -409,6 +421,19 @@ fn run_audio_loop(
                 tempo_out.bar_count,
             );
 
+            if dsp_out.has_signal {
+                pulse_activity *= (-dt / 4.0).exp();
+                if dsp_out.kick_hit {
+                    pulse_activity += 0.22;
+                }
+                if dsp_out.snare_hit {
+                    pulse_activity += 0.12;
+                }
+                pulse_activity = pulse_activity.clamp(0.0, 1.0);
+            } else {
+                pulse_activity *= (-dt / 1.5).exp();
+            }
+
             let mood = classify_mood(
                 sec_out.section,
                 dsp_out.energy,
@@ -416,6 +441,7 @@ fn run_audio_loop(
                 dsp_out.vocal_env,
                 dsp_out.brightness,
                 dsp_out.harmonicity,
+                pulse_activity,
             );
 
             let state = AudioState {
@@ -436,6 +462,7 @@ fn run_audio_loop(
                 mood,
                 brightness: dsp_out.brightness,
                 harmonicity: dsp_out.harmonicity,
+                pulse_activity,
                 section_weights: sec_out.weights,
                 section_override: section_det.override_section(),
                 section_held: section_det.is_held(),
@@ -574,16 +601,29 @@ mod tests {
     #[test]
     fn break_with_tonal_mids_classifies_as_melancholic() {
         assert_eq!(
-            classify_mood(Section::Break, 0.18, 0.0, 0.45, 0.30, 0.65),
+            classify_mood(Section::Break, 0.18, 0.0, 0.45, 0.30, 0.65, 0.05),
             Mood::Melancholic
         );
         assert_eq!(
-            classify_mood(Section::Drop, 0.92, 0.90, 0.65, 0.62, 0.58),
+            classify_mood(Section::Drop, 0.92, 0.90, 0.65, 0.62, 0.58, 0.90),
             Mood::Euphoric
         );
         assert_eq!(
-            classify_mood(Section::Drop, 0.92, 0.95, 0.10, 0.28, 0.25),
+            classify_mood(Section::Drop, 0.92, 0.95, 0.10, 0.28, 0.25, 0.90),
             Mood::Aggressive
+        );
+    }
+
+    #[test]
+    fn ambient_pad_without_drums_stays_ethereal_or_melancholic() {
+        // High-energy beatless ambient pad swell (pulse_activity = 0.05) must never trigger Euphoric/Aggressive/Tension
+        assert_eq!(
+            classify_mood(Section::Drop, 0.85, 0.10, 0.60, 0.72, 0.85, 0.05),
+            Mood::Melancholic
+        );
+        assert_eq!(
+            classify_mood(Section::Drop, 0.85, 0.05, 0.10, 0.72, 0.85, 0.05),
+            Mood::Ethereal
         );
     }
 }

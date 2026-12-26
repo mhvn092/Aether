@@ -97,13 +97,13 @@ pub fn sample_at(time_sec: f32, forced_section: Option<Section>) -> AudioState {
         }
     }
 
-    let (brightness, harmonicity) = match section {
-        Section::Intro => (0.36, 0.68),
-        Section::Build => (0.52, 0.56),
-        Section::Drop => (0.64, 0.55),
-        Section::Break => (0.28, 0.76),
+    let (brightness, harmonicity, pulse_activity) = match section {
+        Section::Intro => (0.36, 0.68, 0.0),
+        Section::Build => (0.52, 0.56, 0.45),
+        Section::Drop => (0.64, 0.55, 0.90),
+        Section::Break => (0.28, 0.76, 0.05),
     };
-    let mood = classify_mood(section, energy, kick_env, vocal_env, brightness, harmonicity);
+    let mood = classify_mood(section, energy, kick_env, vocal_env, brightness, harmonicity, pulse_activity);
 
     let _ = bar_sec;
     AudioState {
@@ -133,6 +133,7 @@ pub fn sample_at(time_sec: f32, forced_section: Option<Section>) -> AudioState {
         mood,
         brightness,
         harmonicity,
+        pulse_activity,
         section_weights: weights,
         section_override: forced_section,
         section_held: false,

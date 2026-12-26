@@ -1,5 +1,5 @@
-//! Pure stdlib HTTP/1.1 client for local Ollama (`gemma-4-12B`) dynamic UE5 scene generation,
-//! with a prompt-aware fallback so prompts always produce a valid `AetherSceneBlueprint`.
+//! Pure stdlib HTTP/1.1 client for local Ollama (`gemma-4-12B`) constrained act direction
+//! for AETHER v6.2 (Pure Infinite Void + Eve + Real 9-Clip Mixamo BlendSpace).
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -7,7 +7,10 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::scene_schema::{get_preset, preset_names, AetherSceneBlueprint, LightSpec};
+use crate::scene_schema::{
+    build_blueprint_from_cue, chiaroscuro_rig, get_preset, preset_names, AetherSceneBlueprint,
+    DirectorCue, LightSpec,
+};
 
 pub const DEFAULT_OLLAMA_MODEL: &str = "hf.co/bartowski/gemma-4-12B-it-GGUF:Q4_K_M";
 
@@ -18,6 +21,7 @@ struct OllamaReq<'a> {
     system: &'a str,
     format: &'a str,
     stream: bool,
+    keep_alive: &'a str,
     options: OllamaOpts,
 }
 
@@ -32,76 +36,24 @@ struct OllamaResp {
     response: String,
 }
 
-const SYSTEM_PROMPT: &str = r#"You are the AI Stage Designer for a live 4K Unreal Engine 5.8 electronic music concert visualizer (Anyma / Afterlife aesthetic).
-Output ONLY a single JSON object matching this exact schema (no markdown, no explanation):
+const SYSTEM_PROMPT: &str = r#"You are the Lighting & Performance Director for AETHER v6.2 in UE 5.8.
+Visual style: ONE real high-detail hero (Eve) performing live Mixamo motion-capture (BS_AetherPerformance BlendSpace) in a PURE INFINITE #000000 VOLUMETRIC VOID over a horizonless rippling black mirror floor. ZERO boxy slabs, ZERO mannequins, ZERO statues.
+Output ONLY a compact JSON object matching these exact keys (no markdown):
 {
   "name": "short_snake_case_name",
   "description": "one line visual description",
-  "hero": {
-    "enabled": true,
-    "model": "quinn" | "manny",
-    "scale": 3.4 to 4.4,
-    "height": 0.0,
-    "anim": "idle" | "walk",
-    "anim_speed": 0.25 to 0.55,
-    "material": "obsidian_chrome" | "basalt" | "kintsugi" | "liquid_chrome",
-    "seam_color": [r, g, b],
-    "seam_intensity": 3.0 to 8.0,
-    "pose": "grief_bow" | "awaken_ascend" | "ecstasy_open" | "trance_sway" | "colossus_still" | "titan_stance",
-    "head_pitch": -30.0 to 28.0,
-    "spine_bend": -15.0 to 20.0,
-    "arm_raise": 0.0 to 1.0,
-    "arm_spread": 0.0 to 1.0,
-    "sway_amp": 0.0 to 1.0
-  },
-  "architecture": {
-    "style": "orbital_rings" | "cathedral_arches" | "floating_shards" | "brutalist_pillars" | "prism_tunnel" | "eclipse_halo" | "void_minimal",
-    "count": 2 to 18,
-    "radius": 6.0 to 15.0,
-    "height": 6.0 to 18.0,
-    "scale": 0.8 to 1.4,
-    "rotation_speed": 0.02 to 0.14,
-    "material": "basalt" | "obsidian_panel" | "kintsugi" | "liquid_chrome",
-    "emissive_color": [r, g, b],
-    "emissive_intensity": 2.0 to 7.0
-  },
-  "floor": {
-    "style": "wet_obsidian" | "basalt" | "chrome" | "void",
-    "roughness": 0.03 to 0.20,
-    "tile_scale": 6.0 to 12.0
-  },
-  "lights": [
-    {
-      "kind": "spot" | "rect",
-      "pos": [x, y, z],
-      "target": [0.0, 0.0, 5.5],
-      "color": [r, g, b],
-      "intensity": 120000.0 to 420000.0,
-      "cone_angle": 24.0 to 50.0,
-      "volumetric": 3.0 to 10.0,
-      "reactive": "kick" | "bass" | "vocal" | "sweep" | "steady"
-    }
-  ],
-  "fog": { "density": 0.012 to 0.028, "height_falloff": 0.18 to 0.30, "scattering": 0.65 to 0.82 },
-  "camera": {
-    "mode": "hero_orbit" | "low_dolly" | "slow_rise" | "corridor_glide" | "dramatic_wide",
-    "fov": 36.0 to 50.0,
-    "distance": 15.0 to 24.0,
-    "elevation": 1.3 to 2.4,
-    "orbit_speed": 0.04 to 0.10
-  }
+  "hero_model": "eve",
+  "anim": "blendspace",
+  "hero_material": "cyber_porcelain" | "native_cinema" | "obsidian_chrome" | "liquid_silver",
+  "arch_style": "void" | "eclipse_ring",
+  "accent_color": [r, g, b],
+  "camera_mode": "void_wide" | "void_portrait" | "void_low_dolly" | "void_orbit",
+  "fog_density": 0.012 to 0.018
 }
-RULES:
-- Keep UE coordinate convention: camera is around +X (x=+17..+22), hero at [0,0,height_m], backlight behind hero at x=-15..-24, z=9..16.
-- Max 2 colors per scene (one neutral white/tungsten + one accent like amber/crimson/cyan/gold). Never rainbow RGB.
-- Include 3 or 4 lights so the hero & architecture have strong volumetric rim light and dark shadows.
-- Match the Hero's choreography strictly to the song MOOD:
-  * MELANCHOLIC / sad / breakdown: pose="grief_bow", head_pitch=-24, spine_bend=15, arm_raise=0.05, arm_spread=0.08, sway_amp=0.15, dim cool/tungsten lighting.
-  * ETHEREAL / intro: pose="awaken_ascend", head_pitch=14, spine_bend=-6, arm_raise=0.38, arm_spread=0.55, sway_amp=0.25.
-  * TENSION / build: pose="awaken_ascend", head_pitch=10, spine_bend=-4, arm_raise=0.55, arm_spread=0.65, sway_amp=0.35.
-  * EUPHORIC / drop: pose="ecstasy_open", head_pitch=22, spine_bend=-12, arm_raise=0.88, arm_spread=0.92, sway_amp=0.45.
-  * AGGRESSIVE / industrial: pose="titan_stance", head_pitch=-8, spine_bend=5, arm_raise=0.22, arm_spread=0.55, sway_amp=0.45.
-  * HYPNOTIC / groove: pose="trance_sway", head_pitch=4, spine_bend=-2, arm_raise=0.28, arm_spread=0.45, sway_amp=0.70."#;
+PALETTE DISCIPLINE (neutral + one surgical accent):
+- Lunar Ice: [0.52, 0.78, 1.0] (melancholic / ethereal)
+- Molten Amber: [1.0, 0.48, 0.10] (euphoric / tension)
+- Laser Crimson: [1.0, 0.14, 0.08] (aggressive)"#;
 
 pub fn generate_scene_with_ollama(
     prompt: &str,
@@ -114,9 +66,10 @@ pub fn generate_scene_with_ollama(
         system: SYSTEM_PROMPT,
         format: "json",
         stream: false,
+        keep_alive: "30m",
         options: OllamaOpts {
-            temperature: 0.72,
-            num_predict: 2048,
+            temperature: 0.65,
+            num_predict: 260,
         },
     };
     let json_body = serde_json::to_string(&req_body).map_err(|e| e.to_string())?;
@@ -149,8 +102,7 @@ pub fn generate_scene_with_ollama(
     let parsed: OllamaResp = serde_json::from_str(body.trim())
         .map_err(|e| format!("Ollama HTTP JSON parse failed: {e}"))?;
 
-    let clean_json = extract_json_object(&parsed.response);
-    parse_scene_json(clean_json)
+    parse_scene_json(extract_json_object(&parsed.response))
 }
 
 pub fn parse_scene_json(clean_json: &str) -> Result<AetherSceneBlueprint, String> {
@@ -158,7 +110,14 @@ pub fn parse_scene_json(clean_json: &str) -> Result<AetherSceneBlueprint, String
         serde_json::from_str(clean_json).map_err(|e| format!("Scene JSON syntax error: {e}"))?;
 
     if let Some(obj) = val.as_object_mut() {
-        // Filter `lights` so stray strings/nulls inside the array (e.g. "fog") never fail deserialization
+        if !obj.contains_key("hero") && !obj.contains_key("lights") {
+            let cue: DirectorCue = serde_json::from_value(val)
+                .map_err(|e| format!("Compact cue JSON parse failed: {e}"))?;
+            let mut scene = build_blueprint_from_cue(&cue);
+            clamp_scene(&mut scene);
+            return Ok(scene);
+        }
+
         if let Some(serde_json::Value::Array(arr)) = obj.get_mut("lights") {
             let valid_lights: Vec<serde_json::Value> = arr
                 .iter()
@@ -228,87 +187,45 @@ fn norm_rgb(c: &mut [f32; 3]) {
 }
 
 fn clamp_scene(s: &mut AetherSceneBlueprint) {
-    s.hero.scale = s.hero.scale.clamp(2.5, 4.8);
-    s.hero.height = s.hero.height.clamp(0.0, 20.0);
-    s.hero.anim_speed = s.hero.anim_speed.clamp(0.18, 0.65);
-    s.hero.seam_intensity = s.hero.seam_intensity.clamp(1.0, 12.0);
-    s.hero.head_pitch = s.hero.head_pitch.clamp(-32.0, 30.0);
-    s.hero.spine_bend = s.hero.spine_bend.clamp(-16.0, 22.0);
-    s.hero.arm_raise = s.hero.arm_raise.clamp(0.0, 1.0);
-    s.hero.arm_spread = s.hero.arm_spread.clamp(0.0, 1.0);
-    s.hero.sway_amp = s.hero.sway_amp.clamp(0.0, 1.0);
+    s.hero.scale = s.hero.scale.clamp(0.75, 1.35);
     norm_rgb(&mut s.hero.seam_color);
-    s.architecture.count = s.architecture.count.clamp(1, 24);
-    s.architecture.radius = s.architecture.radius.clamp(5.0, 22.0);
-    s.architecture.height = s.architecture.height.clamp(4.0, 24.0);
-    s.architecture.rotation_speed = s.architecture.rotation_speed.clamp(0.0, 0.18);
     norm_rgb(&mut s.architecture.emissive_color);
-    s.fog.density = s.fog.density.clamp(0.006, 0.045);
-    s.camera.fov = s.camera.fov.clamp(26.0, 62.0);
-    s.camera.distance = s.camera.distance.clamp(12.0, 28.0);
+    s.floor.roughness = s.floor.roughness.clamp(0.018, 0.065);
+    s.fog.density = s.fog.density.clamp(0.008, 0.018);
+    s.fog.scattering = s.fog.scattering.clamp(0.65, 0.88);
     if s.lights.is_empty() {
-        s.lights = get_preset("hero_void").lights;
+        s.lights = chiaroscuro_rig([0.92, 0.95, 1.0], s.hero.seam_color, 320000.0, 420000.0);
     }
     for lt in &mut s.lights {
         norm_rgb(&mut lt.color);
+        if lt.pos[0] > 1.8 {
+            lt.pos[0] = -6.2;
+        }
+        lt.cone_angle = lt.cone_angle.clamp(10.0, 28.0);
+        lt.volumetric = lt.volumetric.clamp(0.2, 3.8);
     }
-    s.lights.truncate(6);
+    s.lights.truncate(8);
 }
 
-/// Deterministic prompt interpreter if Ollama is offline.
 pub fn fallback_from_prompt(prompt: &str) -> AetherSceneBlueprint {
     let p = prompt.to_ascii_lowercase();
-    let base_name = if p.contains("cathedral") || p.contains("arch") {
-        "shattered_cathedral"
-    } else if p.contains("ring") || p.contains("orbit") || p.contains("halo") {
-        "orbital_sanctuary"
-    } else if p.contains("pillar") || p.contains("citadel") || p.contains("temple") {
-        "crimson_citadel"
-    } else if p.contains("chrome") || p.contains("shard") || p.contains("mirror") {
-        "chrome_abyss"
-    } else if p.contains("eclipse") || p.contains("sun") {
-        "solar_eclipse"
+    let base = if p.contains("sad") || p.contains("lunar") || p.contains("break") {
+        "lunar_solitude"
+    } else if p.contains("crimson") || p.contains("red") || p.contains("eclipse") {
+        "crimson_eclipse"
+    } else if p.contains("amber") || p.contains("drop") || p.contains("euphoric") || p.contains("dance") {
+        "amber_ascension"
+    } else if p.contains("silver") || p.contains("build") || p.contains("tension") {
+        "kinetic_build"
+    } else if p.contains("ritual") || p.contains("native") {
+        "ethereal_ritual"
     } else {
         let names = preset_names();
-        let hash = p.bytes().fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize));
-        names[hash % names.len()]
+        let h = p.bytes().fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize));
+        names[h % names.len()]
     };
-    let mut s = get_preset(base_name);
-    s.description = format!("Prompt fallback: {prompt}");
-    if p.contains("crimson") || p.contains("red") || p.contains("blood") {
-        s.hero.seam_color = [1.0, 0.12, 0.06];
-        s.architecture.emissive_color = [1.0, 0.12, 0.06];
-    } else if p.contains("cyan") || p.contains("ice") || p.contains("blue") {
-        s.hero.seam_color = [0.20, 0.80, 1.0];
-        s.architecture.emissive_color = [0.20, 0.80, 1.0];
-    } else if p.contains("gold") || p.contains("amber") {
-        s.hero.seam_color = [1.0, 0.50, 0.10];
-        s.architecture.emissive_color = [1.0, 0.50, 0.10];
-    }
-    if p.contains("sad") || p.contains("melancholic") || p.contains("grief") || p.contains("break") {
-        s.hero.pose = "grief_bow".into();
-        s.hero.head_pitch = -24.0;
-        s.hero.spine_bend = 15.0;
-        s.hero.arm_raise = 0.05;
-        s.hero.arm_spread = 0.08;
-        s.hero.sway_amp = 0.15;
-    } else if p.contains("euphoric") || p.contains("ecstasy") || p.contains("drop") {
-        s.hero.pose = "ecstasy_open".into();
-        s.hero.head_pitch = 22.0;
-        s.hero.spine_bend = -12.0;
-        s.hero.arm_raise = 0.88;
-        s.hero.arm_spread = 0.92;
-        s.hero.sway_amp = 0.45;
-    } else if p.contains("tension") || p.contains("build") {
-        s.hero.pose = "awaken_ascend".into();
-        s.hero.head_pitch = 12.0;
-        s.hero.spine_bend = -6.0;
-        s.hero.arm_raise = 0.55;
-        s.hero.arm_spread = 0.65;
-    }
-    if p.contains("manny") || p.contains("male") || p.contains("titan") {
-        s.hero.model = "manny".into();
-    }
+    let mut s = get_preset(base);
+    s.description = format!("Void fallback: {prompt}");
     s
 }
 
@@ -317,23 +234,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tolerant_ollama_json_handles_missing_fields_and_stray_lights_entries() {
-        // Reproduces all 3 failure modes seen in live Gemma-4 12B output:
-        // 1) missing `height` on hero, 2) missing `cone_angle` on light, 3) stray `"fog"` string in `lights`
+    fn clamps_front_fill_and_roughness_to_void_laws() {
         let messy = r#"{
-            "name": "cyber_temple",
-            "hero": { "model": "manny", "seam_color": [255, 40, 10] },
-            "architecture": { "style": "brutalist_pillars", "count": 12 },
+            "name": "bad_lights",
+            "hero": { "model": "eve", "scale": 3.5 },
+            "floor": { "roughness": 0.42 },
             "lights": [
-                { "kind": "spot", "pos": [-15, 0, 12], "color": [255, 120, 20], "intensity": 300000 },
-                "fog"
+                { "kind": "spot", "pos": [9.0, 0.0, 5.0], "color": [255, 255, 255], "intensity": 200000, "cone_angle": 45.0, "volumetric": 9.0 }
             ]
         }"#;
-        let sc = parse_scene_json(messy).expect("should parse messy Ollama JSON");
-        assert_eq!(sc.name, "cyber_temple");
-        assert_eq!(sc.hero.height, 0.0);
-        assert!((sc.hero.seam_color[0] - 1.0).abs() < 1e-4);
-        assert_eq!(sc.lights.len(), 1);
-        assert_eq!(sc.lights[0].cone_angle, 34.0);
+        let sc = parse_scene_json(messy).expect("should clamp");
+        assert!(sc.lights[0].pos[0] <= 1.8);
+        assert!(sc.lights[0].cone_angle <= 28.0);
+        assert!(sc.floor.roughness <= 0.065);
+        assert_eq!(sc.hero.scale, 1.35);
+    }
+
+    #[test]
+    fn compact_cue_expands_to_void_eve_blendspace_rig() {
+        let cue = r#"{
+            "name": "amber_drop",
+            "hero_model": "eve",
+            "anim": "blendspace",
+            "hero_material": "cyber_porcelain",
+            "arch_style": "void",
+            "accent_color": [255, 122, 26],
+            "camera_mode": "void_wide"
+        }"#;
+        let sc = parse_scene_json(cue).expect("cue parse");
+        assert_eq!(sc.hero.model, "eve");
+        assert_eq!(sc.hero.anim, "blendspace");
+        assert_eq!(sc.architecture.style, "void");
+        assert_eq!(sc.lights.len(), 8);
     }
 }

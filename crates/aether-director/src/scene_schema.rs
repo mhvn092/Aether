@@ -1,4 +1,5 @@
-//! JSON schema + 6 curated starter presets for UE 5.8 dynamic scene generation.
+//! JSON schema + 6 Pure Void & Real Eve Mocap presets (AETHER v6.2).
+//! Eliminates UE5 mannequins, procedural bone offsets, and boxy background slabs.
 
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +18,7 @@ pub struct AetherSceneBlueprint {
 
 impl Default for AetherSceneBlueprint {
     fn default() -> Self {
-        get_preset("hero_void")
+        get_preset("eve_void")
     }
 }
 
@@ -25,40 +26,40 @@ impl Default for AetherSceneBlueprint {
 #[serde(default)]
 pub struct HeroSpec {
     pub enabled: bool,
-    pub model: String,      // "quinn" | "manny" | custom asset name
-    pub scale: f32,         // 2.8 .. 4.6
-    pub height: f32,        // Z height in cm above floor (0.0 = grounded)
-    pub anim: String,       // "idle" | "walk"
-    pub anim_speed: f32,    // 0.18 .. 0.65
-    pub material: String,   // "obsidian_chrome" | "basalt" | "kintsugi" | "liquid_chrome"
+    pub model: String,      // "eve" | "nightshade" | "vanguard" | custom /Game/Heroes/<Name>
+    pub scale: f32,         // 0.75 .. 1.35 multiplier around 3.2m target height
+    pub height: f32,
+    pub anim: String,       // "blendspace" | specific Mixamo clip name
+    pub anim_speed: f32,
+    pub material: String,   // "cyber_porcelain" | "native_cinema" | "obsidian_chrome" | "liquid_silver"
     pub seam_color: [f32; 3],
     pub seam_intensity: f32,
-    pub pose: String,       // "grief_bow" | "awaken_ascend" | "ecstasy_open" | "trance_sway" | "colossus_still" | "titan_stance"
-    pub head_pitch: f32,    // -30..28 deg (- = bowed down in grief, + = looking up into light)
-    pub spine_bend: f32,    // -15..20 deg (+ = bowed inward, - = chest open)
-    pub arm_raise: f32,     // 0.0..1.0 (0 = lowered/resting, 1 = raised toward sky)
-    pub arm_spread: f32,    // 0.0..1.0 (0 = drawn inward, 1 = wide embrace)
-    pub sway_amp: f32,      // 0.0..1.0 (half-time rhythmic body sway)
+    pub pose: String,
+    pub head_pitch: f32,
+    pub spine_bend: f32,
+    pub arm_raise: f32,
+    pub arm_spread: f32,
+    pub sway_amp: f32,
 }
 
 impl Default for HeroSpec {
     fn default() -> Self {
         Self {
             enabled: true,
-            model: "quinn".into(),
-            scale: 3.8,
+            model: "eve".into(),
+            scale: 1.0,
             height: 0.0,
-            anim: "idle".into(),
-            anim_speed: 0.35,
-            material: "obsidian_chrome".into(),
-            seam_color: [1.0, 0.45, 0.10],
-            seam_intensity: 6.0,
-            pose: "colossus_still".into(),
-            head_pitch: 2.0,
+            anim: "blendspace".into(),
+            anim_speed: 0.90,
+            material: "cyber_porcelain".into(),
+            seam_color: [0.52, 0.78, 1.0],
+            seam_intensity: 3.5,
+            pose: "blendspace".into(),
+            head_pitch: 0.0,
             spine_bend: 0.0,
-            arm_raise: 0.12,
-            arm_spread: 0.25,
-            sway_amp: 0.25,
+            arm_raise: 0.0,
+            arm_spread: 0.0,
+            sway_amp: 0.0,
         }
     }
 }
@@ -66,13 +67,13 @@ impl Default for HeroSpec {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ArchSpec {
-    pub style: String,      // "orbital_rings" | "cathedral_arches" | "floating_shards" | "brutalist_pillars" | "prism_tunnel" | "eclipse_halo" | "void_minimal"
+    pub style: String,      // "void" (default pure void) | "eclipse_ring"
     pub count: u32,
-    pub radius: f32,        // meters
-    pub height: f32,        // meters
+    pub radius: f32,
+    pub height: f32,
     pub scale: f32,
-    pub rotation_speed: f32,// rad/s (<= 0.18)
-    pub material: String,   // "basalt" | "obsidian_panel" | "kintsugi" | "liquid_chrome"
+    pub rotation_speed: f32,
+    pub material: String,
     pub emissive_color: [f32; 3],
     pub emissive_intensity: f32,
 }
@@ -80,15 +81,15 @@ pub struct ArchSpec {
 impl Default for ArchSpec {
     fn default() -> Self {
         Self {
-            style: "void_minimal".into(),
-            count: 6,
-            radius: 9.0,
-            height: 10.0,
+            style: "void".into(),
+            count: 0,
+            radius: 0.0,
+            height: 0.0,
             scale: 1.0,
-            rotation_speed: 0.05,
-            material: "obsidian_panel".into(),
-            emissive_color: [1.0, 0.45, 0.10],
-            emissive_intensity: 4.5,
+            rotation_speed: 0.0,
+            material: "brushed_silver".into(),
+            emissive_color: [0.52, 0.78, 1.0],
+            emissive_intensity: 1.0,
         }
     }
 }
@@ -96,8 +97,8 @@ impl Default for ArchSpec {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FloorSpec {
-    pub style: String,      // "wet_obsidian" | "basalt" | "chrome" | "void"
-    pub roughness: f32,
+    pub style: String,      // "wet_obsidian" | "chrome" | "void"
+    pub roughness: f32,     // clamped to 0.018..0.065
     pub tile_scale: f32,
 }
 
@@ -105,8 +106,8 @@ impl Default for FloorSpec {
     fn default() -> Self {
         Self {
             style: "wet_obsidian".into(),
-            roughness: 0.05,
-            tile_scale: 8.0,
+            roughness: 0.030,
+            tile_scale: 4.2,
         }
     }
 }
@@ -115,12 +116,12 @@ impl Default for FloorSpec {
 #[serde(default)]
 pub struct LightSpec {
     pub kind: String,       // "spot" | "rect"
-    pub pos: [f32; 3],      // meters (UE X=forward, Y=right, Z=up)
-    pub target: [f32; 3],   // meters
+    pub pos: [f32; 3],      // meters (STRICT guardrail: X <= 1.8)
+    pub target: [f32; 3],
     pub color: [f32; 3],
-    pub intensity: f32,     // candelas / lumens scaled for UE5
-    pub cone_angle: f32,    // degrees (for spot)
-    pub volumetric: f32,    // volumetric scattering multiplier (1.0 .. 12.0)
+    pub intensity: f32,
+    pub cone_angle: f32,    // 10..28 deg
+    pub volumetric: f32,    // 0.2..3.8
     pub reactive: String,   // "kick" | "bass" | "vocal" | "sweep" | "steady"
 }
 
@@ -128,12 +129,12 @@ impl Default for LightSpec {
     fn default() -> Self {
         Self {
             kind: "spot".into(),
-            pos: [-16.0, 0.0, 12.0],
-            target: [0.0, 0.0, 4.0],
-            color: [1.0, 0.94, 0.86],
-            intensity: 260000.0,
-            cone_angle: 34.0,
-            volumetric: 7.0,
+            pos: [-9.5, 0.0, 5.6],
+            target: [0.0, 0.0, 1.75],
+            color: [0.92, 0.96, 1.0],
+            intensity: 320000.0,
+            cone_angle: 20.0,
+            volumetric: 3.6,
             reactive: "kick".into(),
         }
     }
@@ -150,9 +151,9 @@ pub struct FogSpec {
 impl Default for FogSpec {
     fn default() -> Self {
         Self {
-            density: 0.017,
-            height_falloff: 0.25,
-            scattering: 0.74,
+            density: 0.015,
+            height_falloff: 0.28,
+            scattering: 0.78,
         }
     }
 }
@@ -160,277 +161,215 @@ impl Default for FogSpec {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CameraSpec {
-    pub mode: String,       // "hero_orbit" | "low_dolly" | "slow_rise" | "corridor_glide" | "dramatic_wide"
-    pub fov: f32,           // 18 .. 55 deg
-    pub distance: f32,      // meters
-    pub elevation: f32,     // meters
-    pub orbit_speed: f32,   // <= 0.14
+    pub mode: String,       // "void_wide" | "void_portrait" | "void_low_dolly" | "void_orbit"
+    pub fov: f32,
+    pub distance: f32,
+    pub elevation: f32,
+    pub orbit_speed: f32,
 }
 
 impl Default for CameraSpec {
     fn default() -> Self {
         Self {
-            mode: "hero_orbit".into(),
-            fov: 44.0,
-            distance: 19.0,
-            elevation: 1.4,
-            orbit_speed: 0.06,
+            mode: "void_wide".into(),
+            fov: 54.0,
+            distance: 8.2,
+            elevation: 1.05,
+            orbit_speed: 0.0,
         }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DirectorCue {
+    pub name: String,
+    pub description: String,
+    pub hero_model: String,
+    pub anim: String,
+    pub hero_material: String,
+    pub pose: String,
+    pub head_pitch: f32,
+    pub spine_bend: f32,
+    pub arm_raise: f32,
+    pub arm_spread: f32,
+    pub sway_amp: f32,
+    pub arch_style: String,
+    pub arch_material: String,
+    pub accent_color: [f32; 3],
+    pub camera_mode: String,
+    pub fog_density: f32,
+}
+
+impl Default for DirectorCue {
+    fn default() -> Self {
+        Self {
+            name: "eve_void".into(),
+            description: "Cyber-porcelain Eve performing live mocap in pure volumetric Lunar Ice void".into(),
+            hero_model: "eve".into(),
+            anim: "blendspace".into(),
+            hero_material: "cyber_porcelain".into(),
+            pose: "blendspace".into(),
+            head_pitch: 0.0,
+            spine_bend: 0.0,
+            arm_raise: 0.0,
+            arm_spread: 0.0,
+            sway_amp: 0.0,
+            arch_style: "void".into(),
+            arch_material: "brushed_silver".into(),
+            accent_color: [0.52, 0.78, 1.0],
+            camera_mode: "void_wide".into(),
+            fog_density: 0.015,
+        }
+    }
+}
+
+/// 8-fixture pure volumetric void concert rig (overhead Caravaggio key at X=+1.4m sculpts Eve's real face).
+pub fn chiaroscuro_rig(neutral: [f32; 3], accent: [f32; 3], key_intensity: f32, blade_intensity: f32) -> Vec<LightSpec> {
+    vec![
+        LightSpec { kind: "spot".into(), pos: [-7.5, 0.0, 7.6], target: [0.0, 0.0, 1.4], color: neutral, intensity: key_intensity, cone_angle: 24.0, volumetric: 3.0, reactive: "kick".into() },
+        LightSpec { kind: "spot".into(), pos: [-3.5, -5.8, 9.8], target: [0.0, 0.0, 1.4], color: accent, intensity: key_intensity * 0.72, cone_angle: 26.0, volumetric: 3.4, reactive: "bass".into() },
+        LightSpec { kind: "spot".into(), pos: [-3.5, 5.8, 9.8], target: [0.0, 0.0, 1.4], color: neutral, intensity: key_intensity * 0.58, cone_angle: 26.0, volumetric: 3.4, reactive: "vocal".into() },
+        LightSpec { kind: "spot".into(), pos: [-1.5, -15.5, 16.0], target: [0.5, 0.6, 0.0], color: accent, intensity: blade_intensity, cone_angle: 16.0, volumetric: 3.8, reactive: "sweep".into() },
+        LightSpec { kind: "spot".into(), pos: [-1.5, 15.5, 16.0], target: [0.5, -0.6, 0.0], color: accent, intensity: blade_intensity, cone_angle: 16.0, volumetric: 3.8, reactive: "sweep".into() },
+        LightSpec { kind: "rect".into(), pos: [1.8, 0.0, 7.8], target: [0.0, 0.0, 1.85], color: neutral, intensity: key_intensity * 0.34, cone_angle: 28.0, volumetric: 1.6, reactive: "vocal".into() },
+        LightSpec { kind: "spot".into(), pos: [-3.8, -3.8, 0.95], target: [0.0, 0.0, 1.85], color: accent, intensity: key_intensity * 0.32, cone_angle: 24.0, volumetric: 1.8, reactive: "bass".into() },
+        LightSpec { kind: "spot".into(), pos: [-3.8, 3.8, 0.95], target: [0.0, 0.0, 1.85], color: neutral, intensity: key_intensity * 0.26, cone_angle: 24.0, volumetric: 1.8, reactive: "bass".into() },
+    ]
+}
+
+pub fn build_blueprint_from_cue(cue: &DirectorCue) -> AetherSceneBlueprint {
+    let mut accent = cue.accent_color;
+    if accent[0] > 1.0 || accent[1] > 1.0 || accent[2] > 1.0 {
+        accent = [accent[0] / 255.0, accent[1] / 255.0, accent[2] / 255.0];
+    }
+    accent = [accent[0].clamp(0.05, 1.0), accent[1].clamp(0.05, 1.0), accent[2].clamp(0.05, 1.0)];
+
+    let hero_model = if cue.hero_model.trim().is_empty() { "eve".into() } else { cue.hero_model.trim().to_ascii_lowercase() };
+    let hero_mat = match cue.hero_material.trim().to_ascii_lowercase().as_str() {
+        "native_cinema" | "native" => "native_cinema",
+        "obsidian_chrome" | "obsidian" => "obsidian_chrome",
+        "liquid_silver" | "chrome" | "liquid_titanium" => "liquid_silver",
+        _ => "cyber_porcelain",
+    };
+    let arch_style = if cue.arch_style.trim().eq_ignore_ascii_case("eclipse_ring") { "eclipse_ring" } else { "void" };
+    let cam_mode = match cue.camera_mode.trim().to_ascii_lowercase().as_str() {
+        "void_portrait" | "void_low_dolly" | "void_orbit" | "void_wide" => cue.camera_mode.trim().to_ascii_lowercase(),
+        _ => "void_wide".into(),
+    };
+    let neutral = [0.92, 0.95, 1.0];
+
+    AetherSceneBlueprint {
+        name: if cue.name.trim().is_empty() { "eve_void".into() } else { cue.name.trim().into() },
+        description: if cue.description.trim().is_empty() { "Pure void real-mocap performance".into() } else { cue.description.trim().into() },
+        hero: HeroSpec {
+            enabled: true,
+            model: hero_model,
+            scale: 1.0,
+            height: 0.0,
+            anim: if cue.anim.trim().is_empty() { "blendspace".into() } else { cue.anim.trim().into() },
+            anim_speed: 0.90,
+            material: hero_mat.into(),
+            seam_color: accent,
+            seam_intensity: 3.5,
+            pose: "blendspace".into(),
+            head_pitch: 0.0,
+            spine_bend: 0.0,
+            arm_raise: 0.0,
+            arm_spread: 0.0,
+            sway_amp: 0.0,
+        },
+        architecture: ArchSpec {
+            style: arch_style.into(),
+            count: 0,
+            radius: 0.0,
+            height: 0.0,
+            scale: 1.0,
+            rotation_speed: 0.0,
+            material: "brushed_silver".into(),
+            emissive_color: accent,
+            emissive_intensity: 1.25,
+        },
+        floor: FloorSpec { style: "wet_obsidian".into(), roughness: 0.030, tile_scale: 4.2 },
+        lights: chiaroscuro_rig(neutral, accent, 320000.0, 420000.0),
+        fog: FogSpec { density: cue.fog_density.clamp(0.010, 0.018), height_falloff: 0.28, scattering: 0.78 },
+        camera: CameraSpec { mode: cam_mode, fov: 54.0, distance: 8.2, elevation: 1.05, orbit_speed: 0.0 },
     }
 }
 
 pub fn preset_names() -> &'static [&'static str] {
     &[
-        "hero_void",
-        "orbital_sanctuary",
-        "shattered_cathedral",
-        "crimson_citadel",
-        "chrome_abyss",
-        "solar_eclipse",
+        "eve_void",
+        "lunar_solitude",
+        "ethereal_ritual",
+        "kinetic_build",
+        "amber_ascension",
+        "crimson_eclipse",
     ]
 }
 
 pub fn get_preset(name: &str) -> AetherSceneBlueprint {
     match name.trim().to_ascii_lowercase().as_str() {
-        "orbital_sanctuary" => AetherSceneBlueprint {
-            name: "orbital_sanctuary".into(),
-            description: "Grounded obsidian android encircled by giant rotating Kintsugi rings in a wet mirror void".into(),
-            hero: HeroSpec {
-                enabled: true,
-                model: "quinn".into(),
-                scale: 3.8,
-                height: 0.0,
-                anim: "idle".into(),
-                anim_speed: 0.35,
-                material: "kintsugi".into(),
-                seam_color: [1.0, 0.48, 0.10],
-                seam_intensity: 6.0,
-                pose: "awaken_ascend".into(),
-                head_pitch: 14.0,
-                spine_bend: -8.0,
-                arm_raise: 0.55,
-                arm_spread: 0.72,
-                sway_amp: 0.35,
-            },
-            architecture: ArchSpec {
-                style: "orbital_rings".into(),
-                count: 5,
-                radius: 10.5,
-                height: 6.5,
-                scale: 1.0,
-                rotation_speed: 0.09,
-                material: "obsidian_panel".into(),
-                emissive_color: [1.0, 0.42, 0.08],
-                emissive_intensity: 4.5,
-            },
-            floor: FloorSpec { style: "wet_obsidian".into(), roughness: 0.06, tile_scale: 8.0 },
-            lights: vec![
-                LightSpec { kind: "spot".into(), pos: [-16.0, 0.0, 14.0], target: [0.0, 0.0, 6.0], color: [1.0, 0.92, 0.82], intensity: 280000.0, cone_angle: 34.0, volumetric: 7.0, reactive: "kick".into() },
-                LightSpec { kind: "spot".into(), pos: [-12.0, -7.0, 10.0], target: [0.0, 0.0, 5.5], color: [1.0, 0.42, 0.08], intensity: 180000.0, cone_angle: 30.0, volumetric: 6.0, reactive: "sweep".into() },
-                LightSpec { kind: "spot".into(), pos: [-12.0, 7.0, 10.0], target: [0.0, 0.0, 5.5], color: [1.0, 0.42, 0.08], intensity: 180000.0, cone_angle: 30.0, volumetric: 6.0, reactive: "sweep".into() },
-                LightSpec { kind: "rect".into(), pos: [0.0, 0.0, 18.0], target: [0.0, 0.0, 5.0], color: [0.95, 0.95, 1.0], intensity: 45000.0, cone_angle: 45.0, volumetric: 2.0, reactive: "vocal".into() },
-            ],
-            fog: FogSpec { density: 0.018, height_falloff: 0.25, scattering: 0.72 },
-            camera: CameraSpec { mode: "hero_orbit".into(), fov: 42.0, distance: 19.0, elevation: 1.8, orbit_speed: 0.07 },
-        },
-        "shattered_cathedral" => AetherSceneBlueprint {
-            name: "shattered_cathedral".into(),
-            description: "Brutalist basalt arches & levitating shards surrounding an illuminated sentinel".into(),
-            hero: HeroSpec {
-                enabled: true,
-                model: "manny".into(),
-                scale: 3.9,
-                height: 0.0,
-                anim: "idle".into(),
-                anim_speed: 0.30,
-                material: "basalt".into(),
-                seam_color: [0.22, 0.78, 1.0],
-                seam_intensity: 5.5,
-                pose: "grief_bow".into(),
-                head_pitch: -24.0,
-                spine_bend: 15.0,
-                arm_raise: 0.04,
-                arm_spread: 0.08,
-                sway_amp: 0.15,
-            },
-            architecture: ArchSpec {
-                style: "cathedral_arches".into(),
-                count: 10,
-                radius: 7.5,
-                height: 14.0,
-                scale: 1.0,
-                rotation_speed: 0.03,
-                material: "basalt".into(),
-                emissive_color: [0.25, 0.80, 1.0],
-                emissive_intensity: 3.5,
-            },
-            floor: FloorSpec { style: "wet_obsidian".into(), roughness: 0.05, tile_scale: 10.0 },
-            lights: vec![
-                LightSpec { kind: "spot".into(), pos: [-26.0, 0.0, 11.0], target: [0.0, 0.0, 5.5], color: [0.85, 0.94, 1.0], intensity: 360000.0, cone_angle: 32.0, volumetric: 9.0, reactive: "kick".into() },
-                LightSpec { kind: "spot".into(), pos: [-4.0, 0.0, 18.0], target: [0.0, 0.0, 3.0], color: [0.20, 0.78, 1.0], intensity: 160000.0, cone_angle: 38.0, volumetric: 5.0, reactive: "bass".into() },
-                LightSpec { kind: "spot".into(), pos: [6.0, -5.0, 9.0], target: [0.0, 0.0, 5.0], color: [0.92, 0.96, 1.0], intensity: 60000.0, cone_angle: 35.0, volumetric: 1.5, reactive: "vocal".into() },
-            ],
-            fog: FogSpec { density: 0.022, height_falloff: 0.20, scattering: 0.76 },
-            camera: CameraSpec { mode: "low_dolly".into(), fov: 46.0, distance: 21.0, elevation: 1.6, orbit_speed: 0.05 },
-        },
-        "crimson_citadel" => AetherSceneBlueprint {
-            name: "crimson_citadel".into(),
-            description: "Colossal dark pillars and floating obsidian shards bathed in crimson searchlights".into(),
-            hero: HeroSpec {
-                enabled: true,
-                model: "manny".into(),
-                scale: 4.0,
-                height: 0.0,
-                anim: "idle".into(),
-                anim_speed: 0.35,
-                material: "obsidian_chrome".into(),
-                seam_color: [1.0, 0.14, 0.08],
-                seam_intensity: 7.0,
-                pose: "titan_stance".into(),
-                head_pitch: -6.0,
-                spine_bend: 4.0,
-                arm_raise: 0.25,
-                arm_spread: 0.55,
-                sway_amp: 0.45,
-            },
-            architecture: ArchSpec {
-                style: "brutalist_pillars".into(),
-                count: 12,
-                radius: 12.0,
-                height: 18.0,
-                scale: 1.0,
-                rotation_speed: 0.05,
-                material: "obsidian_panel".into(),
-                emissive_color: [1.0, 0.12, 0.06],
-                emissive_intensity: 4.0,
-            },
-            floor: FloorSpec { style: "wet_obsidian".into(), roughness: 0.07, tile_scale: 8.0 },
-            lights: vec![
-                LightSpec { kind: "spot".into(), pos: [-18.0, 0.0, 16.0], target: [0.0, 0.0, 5.5], color: [1.0, 0.16, 0.08], intensity: 320000.0, cone_angle: 36.0, volumetric: 8.5, reactive: "kick".into() },
-                LightSpec { kind: "spot".into(), pos: [-10.0, -9.0, 12.0], target: [0.0, 0.0, 6.0], color: [1.0, 0.90, 0.85], intensity: 160000.0, cone_angle: 28.0, volumetric: 5.5, reactive: "sweep".into() },
-                LightSpec { kind: "spot".into(), pos: [-10.0, 9.0, 12.0], target: [0.0, 0.0, 6.0], color: [1.0, 0.90, 0.85], intensity: 160000.0, cone_angle: 28.0, volumetric: 5.5, reactive: "sweep".into() },
-            ],
-            fog: FogSpec { density: 0.020, height_falloff: 0.22, scattering: 0.74 },
-            camera: CameraSpec { mode: "dramatic_wide".into(), fov: 44.0, distance: 22.0, elevation: 1.5, orbit_speed: 0.06 },
-        },
-        "chrome_abyss" => AetherSceneBlueprint {
-            name: "chrome_abyss".into(),
-            description: "Liquid-chrome android surrounded by orbiting obsidian monolith shards over pure chrome".into(),
-            hero: HeroSpec {
-                enabled: true,
-                model: "quinn".into(),
-                scale: 3.8,
-                height: 0.0,
-                anim: "walk".into(),
-                anim_speed: 0.42,
-                material: "liquid_chrome".into(),
-                seam_color: [1.0, 0.95, 0.88],
-                seam_intensity: 5.0,
-                pose: "trance_sway".into(),
-                head_pitch: 6.0,
-                spine_bend: -3.0,
-                arm_raise: 0.30,
-                arm_spread: 0.45,
-                sway_amp: 0.65,
-            },
-            architecture: ArchSpec {
-                style: "floating_shards".into(),
-                count: 16,
-                radius: 9.5,
-                height: 11.0,
-                scale: 1.0,
-                rotation_speed: 0.11,
-                material: "liquid_chrome".into(),
-                emissive_color: [1.0, 0.92, 0.80],
-                emissive_intensity: 3.0,
-            },
-            floor: FloorSpec { style: "chrome".into(), roughness: 0.04, tile_scale: 6.0 },
-            lights: vec![
-                LightSpec { kind: "rect".into(), pos: [-8.0, 0.0, 14.0], target: [0.0, 0.0, 5.5], color: [1.0, 0.96, 0.92], intensity: 140000.0, cone_angle: 60.0, volumetric: 4.0, reactive: "vocal".into() },
-                LightSpec { kind: "spot".into(), pos: [-16.0, 5.0, 13.0], target: [0.0, 0.0, 5.5], color: [1.0, 0.55, 0.20], intensity: 240000.0, cone_angle: 32.0, volumetric: 7.0, reactive: "kick".into() },
-                LightSpec { kind: "spot".into(), pos: [-16.0, -5.0, 13.0], target: [0.0, 0.0, 5.5], color: [0.75, 0.88, 1.0], intensity: 220000.0, cone_angle: 32.0, volumetric: 6.5, reactive: "sweep".into() },
-            ],
-            fog: FogSpec { density: 0.014, height_falloff: 0.28, scattering: 0.70 },
-            camera: CameraSpec { mode: "hero_orbit".into(), fov: 40.0, distance: 18.0, elevation: 1.7, orbit_speed: 0.08 },
-        },
-        "solar_eclipse" => AetherSceneBlueprint {
-            name: "solar_eclipse".into(),
-            description: "Monumental obsidian eclipse halo behind a floating sentinel in blinding golden backlight".into(),
-            hero: HeroSpec {
-                enabled: true,
-                model: "quinn".into(),
-                scale: 3.9,
-                height: 0.0,
-                anim: "idle".into(),
-                anim_speed: 0.32,
-                material: "obsidian_chrome".into(),
-                seam_color: [1.0, 0.55, 0.12],
-                seam_intensity: 7.5,
-                pose: "ecstasy_open".into(),
-                head_pitch: 22.0,
-                spine_bend: -12.0,
-                arm_raise: 0.85,
-                arm_spread: 0.92,
-                sway_amp: 0.40,
-            },
-            architecture: ArchSpec {
-                style: "eclipse_halo".into(),
-                count: 6,
-                radius: 8.5,
-                height: 7.5,
-                scale: 1.0,
-                rotation_speed: 0.06,
-                material: "basalt".into(),
-                emissive_color: [1.0, 0.52, 0.12],
-                emissive_intensity: 6.0,
-            },
-            floor: FloorSpec { style: "wet_obsidian".into(), roughness: 0.05, tile_scale: 8.0 },
-            lights: vec![
-                LightSpec { kind: "spot".into(), pos: [-22.0, 0.0, 9.5], target: [0.0, 0.0, 6.2], color: [1.0, 0.68, 0.28], intensity: 420000.0, cone_angle: 34.0, volumetric: 10.0, reactive: "kick".into() },
-                LightSpec { kind: "spot".into(), pos: [-14.0, 0.0, 16.0], target: [0.0, 0.0, 5.5], color: [1.0, 0.95, 0.88], intensity: 180000.0, cone_angle: 36.0, volumetric: 5.5, reactive: "bass".into() },
-            ],
-            fog: FogSpec { density: 0.020, height_falloff: 0.24, scattering: 0.78 },
-            camera: CameraSpec { mode: "slow_rise".into(), fov: 40.0, distance: 18.5, elevation: 1.4, orbit_speed: 0.05 },
-        },
-        _ => AetherSceneBlueprint {
-            name: "hero_void".into(),
-            description: "Colossal obsidian-chrome android standing grounded on flooded black mirror floor in volumetric rim light".into(),
-            hero: HeroSpec {
-                enabled: true,
-                model: "quinn".into(),
-                scale: 3.8,
-                height: 0.0,
-                anim: "idle".into(),
-                anim_speed: 0.35,
-                material: "obsidian_chrome".into(),
-                seam_color: [1.0, 0.45, 0.10],
-                seam_intensity: 6.0,
-                pose: "colossus_still".into(),
-                head_pitch: 2.0,
-                spine_bend: 0.0,
-                arm_raise: 0.12,
-                arm_spread: 0.25,
-                sway_amp: 0.25,
-            },
-            architecture: ArchSpec {
-                style: "void_minimal".into(),
-                count: 2,
-                radius: 7.0,
-                height: 7.0,
-                scale: 1.0,
-                rotation_speed: 0.05,
-                material: "obsidian_panel".into(),
-                emissive_color: [1.0, 0.45, 0.10],
-                emissive_intensity: 4.0,
-            },
-            floor: FloorSpec { style: "wet_obsidian".into(), roughness: 0.05, tile_scale: 8.0 },
-            lights: vec![
-                LightSpec { kind: "spot".into(), pos: [-16.0, 0.0, 12.5], target: [0.0, 0.0, 5.8], color: [1.0, 0.94, 0.86], intensity: 340000.0, cone_angle: 32.0, volumetric: 8.5, reactive: "kick".into() },
-                LightSpec { kind: "spot".into(), pos: [-10.0, -5.5, 11.0], target: [0.0, 0.0, 5.5], color: [1.0, 0.45, 0.10], intensity: 160000.0, cone_angle: 28.0, volumetric: 5.5, reactive: "bass".into() },
-                LightSpec { kind: "spot".into(), pos: [5.0, 6.0, 8.5], target: [0.0, 0.0, 5.5], color: [0.92, 0.95, 1.0], intensity: 55000.0, cone_angle: 36.0, volumetric: 1.2, reactive: "vocal".into() },
-            ],
-            fog: FogSpec { density: 0.017, height_falloff: 0.26, scattering: 0.74 },
-            camera: CameraSpec { mode: "hero_orbit".into(), fov: 40.0, distance: 17.5, elevation: 1.5, orbit_speed: 0.06 },
-        },
+        "lunar_solitude" => build_blueprint_from_cue(&DirectorCue {
+            name: "lunar_solitude".into(),
+            description: "Cyber-porcelain Eve performing Sad_Idle/Praying_4 in Lunar Ice void (50mm f/2.0)".into(),
+            hero_model: "eve".into(),
+            anim: "blendspace".into(),
+            hero_material: "cyber_porcelain".into(),
+            arch_style: "void".into(),
+            accent_color: [0.52, 0.78, 1.0],
+            camera_mode: "void_portrait".into(),
+            fog_density: 0.015,
+            ..Default::default()
+        }),
+        "ethereal_ritual" => build_blueprint_from_cue(&DirectorCue {
+            name: "ethereal_ritual".into(),
+            description: "Native-cinema Eve performing slow ritual mocap in silver volumetric shafts".into(),
+            hero_model: "eve".into(),
+            anim: "blendspace".into(),
+            hero_material: "native_cinema".into(),
+            arch_style: "void".into(),
+            accent_color: [0.72, 0.86, 1.0],
+            camera_mode: "void_low_dolly".into(),
+            fog_density: 0.014,
+            ..Default::default()
+        }),
+        "kinetic_build" => build_blueprint_from_cue(&DirectorCue {
+            name: "kinetic_build".into(),
+            description: "Liquid-silver Eve rising through Spell_Casting mocap in amber volumetric blades".into(),
+            hero_model: "eve".into(),
+            anim: "blendspace".into(),
+            hero_material: "liquid_silver".into(),
+            arch_style: "void".into(),
+            accent_color: [1.0, 0.56, 0.16],
+            camera_mode: "void_orbit".into(),
+            fog_density: 0.015,
+            ..Default::default()
+        }),
+        "amber_ascension" => build_blueprint_from_cue(&DirectorCue {
+            name: "amber_ascension".into(),
+            description: "Cyber-porcelain Eve performing full-body dance mocap inside Molten Amber void shafts".into(),
+            hero_model: "eve".into(),
+            anim: "blendspace".into(),
+            hero_material: "cyber_porcelain".into(),
+            arch_style: "void".into(),
+            accent_color: [1.0, 0.48, 0.10],
+            camera_mode: "void_wide".into(),
+            fog_density: 0.015,
+            ..Default::default()
+        }),
+        "crimson_eclipse" => build_blueprint_from_cue(&DirectorCue {
+            name: "crimson_eclipse".into(),
+            description: "Obsidian-chrome Eve framed by single thin eclipse ring & Laser Crimson void beams".into(),
+            hero_model: "eve".into(),
+            anim: "blendspace".into(),
+            hero_material: "obsidian_chrome".into(),
+            arch_style: "eclipse_ring".into(),
+            accent_color: [1.0, 0.14, 0.08],
+            camera_mode: "void_wide".into(),
+            fog_density: 0.016,
+            ..Default::default()
+        }),
+        _ => build_blueprint_from_cue(&DirectorCue::default()),
     }
 }

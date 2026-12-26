@@ -37,6 +37,8 @@ venv/
 *.pt
 *.glb
 *.fbx
+*.fbm/
+ue5/AetherStage/ImportHeroes/*.fbm/
 cache/
 
 # UE5 binary assets & generated textures/screenshots
@@ -44,3 +46,5 @@ captures/
 ue5/AetherStage/SourceTextures/
 ue5/AetherStage/Content/*
 !ue5/AetherStage/Content/Python/
+ue5/AetherStage/ImportAnims/
+ue5/AetherStage/ImportSculptures/

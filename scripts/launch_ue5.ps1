@@ -1,10 +1,11 @@
 param(
-    [string]$Preset = "hero_void",
+    [string]$Preset = "eve_void",
     [int]$Width = 1920,
     [int]$Height = 1080,
     [switch]$Fullscreen,
     [switch]$FakeAudio,
     [switch]$AutoAI,
+    [switch]$ManualOnly,
     [switch]$InputMic
 )
 
@@ -20,7 +21,7 @@ if (-not (Test-Path $UE5Exe)) {
 # Stop any stale aether-director before rebuilding
 Get-Process aether-director -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
-Write-Host "Building AETHER v5 Rust director (offline release)..." -ForegroundColor Cyan
+Write-Host "Building AETHER v6 Rust director (offline release)..." -ForegroundColor Cyan
 cargo build --release --offline -p aether-director --manifest-path "$Root\Cargo.toml"
 
 if ((Get-Command ollama -ErrorAction SilentlyContinue) -and -not (Get-Process ollama -ErrorAction SilentlyContinue)) {
@@ -35,12 +36,12 @@ $env:AETHER_VERIFY_4K = "0"
 $UeArgs = @($Proj, "-game", "-ResX=$Width", "-ResY=$Height", "-nosplash", "-NoZenAutoLaunch")
 if ($Fullscreen) { $UeArgs += "-fullscreen" } else { $UeArgs += "-windowed" }
 
-Write-Host "Launching AETHER v5 Standalone 4K Stage (${Width}x${Height}, no Editor UI)..." -ForegroundColor Green
+Write-Host "Launching AETHER v6 Cybernetic Opera Stage (${Width}x${Height}, no Editor UI)..." -ForegroundColor Green
 $ueProc = Start-Process -FilePath $UE5Exe -ArgumentList $UeArgs -PassThru
 
 $DirArgs = @("--preset", $Preset)
 if ($FakeAudio) { $DirArgs += "--fake-audio" }
-if ($AutoAI) { $DirArgs += "--auto-ai" }
+if (-not $ManualOnly) { $DirArgs += "--auto-ai" }
 if ($InputMic) { $DirArgs += "--input-mic" }
 
 Write-Host "Starting AETHER v5 Audio + AI Scene Director..." -ForegroundColor Green
