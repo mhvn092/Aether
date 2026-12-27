@@ -66,17 +66,17 @@ def make_eve_dmi(world, hero_spec):
     if not base:
         return None
     dmi = create_dmi(world, base)
-    mat_style = str(hero_spec.get("material", "cyber_porcelain")).strip().lower()
+    mat_style = str(hero_spec.get("material", "native_cinema")).strip().lower()
 
     if mat_style == "native_cinema":
-        dmi.set_scalar_parameter_value("DesaturateAmt", 0.05)
+        dmi.set_scalar_parameter_value("DesaturateAmt", 0.0)
         dmi.set_scalar_parameter_value("TintBlend", 0.0)
-        dmi.set_scalar_parameter_value("AlbedoGain", 1.15)
-        dmi.set_scalar_parameter_value("RoughnessMul", 0.62)
-        dmi.set_scalar_parameter_value("Metallic", 0.05)
-        dmi.set_vector_parameter_value("SubsurfaceTint", unreal.LinearColor(0.95, 0.72, 0.60, 1.0))
-        dmi.set_scalar_parameter_value("SubsurfaceWeight", 0.35)
-        dmi.set_scalar_parameter_value("SubsurfaceOpacity", 0.20)
+        dmi.set_scalar_parameter_value("AlbedoGain", 1.25)
+        dmi.set_scalar_parameter_value("RoughnessMul", 0.44)
+        dmi.set_scalar_parameter_value("Metallic", 0.06)
+        dmi.set_vector_parameter_value("SubsurfaceTint", unreal.LinearColor(1.0, 0.52, 0.36, 1.0))
+        dmi.set_scalar_parameter_value("SubsurfaceWeight", 0.46)
+        dmi.set_scalar_parameter_value("SubsurfaceOpacity", 0.22)
     elif mat_style == "obsidian_chrome":
         dmi.set_scalar_parameter_value("DesaturateAmt", 0.95)
         dmi.set_vector_parameter_value("BaseTint", unreal.LinearColor(0.16, 0.17, 0.21, 1.0))
@@ -316,10 +316,69 @@ def apply_camera_spec(world):
     return cam
 
 
+def apply_hero_cloth(world, skc, hero_spec):
+    """Attaches optional experimental silk cape (off by default to avoid floating flat-sheet artifacts)."""
+    cloth = find_actor_by_tag(world, unreal.StaticMeshActor, "AetherCloth")
+    enabled = bool(hero_spec.get("cloth", False))
+    if cloth:
+        cloth.set_actor_hidden_in_game(not enabled)
+    if not skc or not enabled:
+        return None
+    cape_mesh = unreal.load_asset("/Game/Meshes/SM_AetherSilkCape")
+    cloth_mat = unreal.load_asset("/Game/Materials/M_AetherSilkCloth")
+    if not cape_mesh or not cloth_mat:
+        return None
+
+    if not cloth:
+        cloth = unreal.EditorLevelLibrary.spawn_actor_from_class(
+            unreal.StaticMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0)
+        ) if hasattr(unreal, "EditorLevelLibrary") else None
+        if not cloth:
+            # In standalone -game, spawn via GameplayStatics / World
+            sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem) if hasattr(unreal, "EditorActorSubsystem") else None
+            if sub:
+                cloth = sub.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+    if not cloth:
+        return None
+    cloth.tags = ["AetherCloth"]
+    smc = cloth.static_mesh_component
+    set_prop(smc, "mobility", unreal.ComponentMobility.MOVABLE)
+    set_prop(smc, "cast_shadow", True)
+    smc.set_static_mesh(cape_mesh)
+
+    dmi = create_dmi(world, cloth_mat)
+    col = hero_spec.get("cloth_color") or hero_spec.get("seam_color", [0.18, 0.34, 0.72])
+    # Dark obsidian-tinted silk (never blows out into a bright floating rectangle)
+    dmi.set_vector_parameter_value("ClothColor", unreal.LinearColor(float(col[0]) * 0.14, float(col[1]) * 0.14, float(col[2]) * 0.14, 1.0))
+    dmi.set_scalar_parameter_value("ClothTime", 0.0)
+    dmi.set_scalar_parameter_value("WindStrength", 0.85)
+    smc.set_material(0, dmi)
+
+    # Attach to skc root (NOT Spine2's 90-deg rolled Mixamo frame) so cape ALWAYS drapes down with gravity
+    cloth.attach_to_component(
+        skc,
+        unreal.Name("None"),
+        unreal.AttachmentRule.SNAP_TO_TARGET,
+        unreal.AttachmentRule.KEEP_RELATIVE,
+        unreal.AttachmentRule.KEEP_RELATIVE,
+        False,
+    )
+    # In Eve's mesh local frame (cm): +Y is forward, -Y is behind back, Z=112 is shoulder blades
+    smc.set_relative_location_and_rotation(
+        unreal.Vector(0.0, -14.0, 114.0),
+        unreal.Rotator(0.0, 0.0, 0.0),
+        False,
+        False,
+    )
+    smc.set_relative_scale3d(unreal.Vector(0.82, 0.82, 0.85))
+    return dmi
+
+
 def apply_scene_blueprint(bp):
     world = get_active_world()
     hero_spec = bp.get("hero", {})
     hero, skc, hero_dmi, using_bs, hero_h = apply_hero(world, hero_spec)
+    cloth_dmi = apply_hero_cloth(world, skc, hero_spec)
     floor_dmi, dust_dmi = apply_floor_fog_dust(world, bp.get("floor", {}), bp.get("fog", {}), hero_spec)
     ring_dmi = apply_void_ring(world, bp.get("architecture", {}))
     lights = apply_lights(world, bp.get("lights", []))
@@ -330,6 +389,7 @@ def apply_scene_blueprint(bp):
         "hero": hero,
         "skc": skc,
         "hero_dmi": hero_dmi,
+        "cloth_dmi": cloth_dmi,
         "using_bs": using_bs,
         "hero_h": hero_h,
         "floor_dmi": floor_dmi,

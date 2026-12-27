@@ -148,6 +148,32 @@ def apply_blendspace_drive(skc, energy_x, valence_y, play_rate):
         skc.set_play_rate(float(play_rate))
 
 
+def drive_facial_morphs(skc, mood, vocal, energy, t):
+    """Auto-drives ARKit/MetaHuman facial morph targets if present (safe no-op on Mixamo Eve)."""
+    if not skc or not hasattr(skc, "set_morph_target"):
+        return
+    try:
+        mesh = skc.get_skinned_asset() if hasattr(skc, "get_skinned_asset") else None
+        morphs = mesh.get_all_morph_targets() if (mesh and hasattr(mesh, "get_all_morph_targets")) else None
+        if not morphs:
+            return
+        names = {str(m) for m in morphs}
+        blink = max(0.0, math.sin(t * 0.85) ** 28.0)
+        for nm in ("eyeBlinkLeft", "eyeBlinkRight"):
+            if nm in names:
+                skc.set_morph_target(nm, blink)
+        if "jawOpen" in names:
+            skc.set_morph_target("jawOpen", min(0.65, vocal * 0.55 + energy * 0.12))
+        if mood in ("MELANCHOLIC", "TENSION") and "browInnerUp" in names:
+            skc.set_morph_target("browInnerUp", 0.55 + 0.15 * vocal)
+        if mood == "EUPHORIC":
+            for nm in ("mouthSmileLeft", "mouthSmileRight"):
+                if nm in names:
+                    skc.set_morph_target(nm, 0.35 + 0.25 * vocal)
+    except Exception:
+        pass
+
+
 def apply_cinema_camera(cam, mode_name, bar, beat_phase):
     if not cam:
         return
@@ -289,11 +315,15 @@ def _tick(delta_seconds):
         else:
             skc.set_play_rate(float(play_rate))
 
-    # 2. Horizonless Floor Kick Ripples & Micro-Dust Bokeh
+    # 2. Horizonless Floor Kick Ripples, Micro-Dust Bokeh, Silk Cloth & Auto Facial Morphs
     apply_floor_ripples(ctx, ripples)
     if ctx.get("dust_dmi"):
         ctx["dust_dmi"].set_scalar_parameter_value("TimePhase", t * (0.45 if is_ambient else 1.0))
         ctx["dust_dmi"].set_scalar_parameter_value("DustIntensity", 1.3 + 1.8 * vocal + 1.6 * drop_w * dyn)
+    if ctx.get("cloth_dmi"):
+        ctx["cloth_dmi"].set_scalar_parameter_value("ClothTime", t * (0.55 if is_ambient else 1.15))
+        ctx["cloth_dmi"].set_scalar_parameter_value("WindStrength", 0.52 + 0.55 * vocal + 0.85 * energy * dyn + 0.45 * kick * dyn)
+    drive_facial_morphs(skc, mood, vocal, energy, t)
 
     # 3. Smooth Cross-Faded 8-Fixture Concert Void Rig
     for l_info in ctx.get("lights", []):

@@ -47,10 +47,10 @@ fn default_cues_for_mood(mood: Mood) -> Vec<AetherSceneBlueprint> {
             description: "Cyber-porcelain Eve in Lunar Ice void portrait (50mm f/2.0)".into(),
             hero_model: "eve".into(),
             anim: "blendspace".into(),
-            hero_material: "cyber_porcelain".into(),
+            hero_material: "native_cinema".into(),
             arch_style: "void".into(),
             accent_color: [0.52, 0.78, 1.0],
-            camera_mode: "void_portrait".into(),
+            camera_mode: "void_sculpture_3q".into(),
             fog_density: 0.015,
             ..Default::default()
         })],
@@ -59,7 +59,7 @@ fn default_cues_for_mood(mood: Mood) -> Vec<AetherSceneBlueprint> {
             description: "Cyber-porcelain Eve in pure volumetric void".into(),
             hero_model: "eve".into(),
             anim: "blendspace".into(),
-            hero_material: "cyber_porcelain".into(),
+            hero_material: "native_cinema".into(),
             arch_style: "void".into(),
             accent_color: [0.68, 0.84, 1.0],
             camera_mode: "void_low_dolly".into(),
@@ -83,7 +83,7 @@ fn default_cues_for_mood(mood: Mood) -> Vec<AetherSceneBlueprint> {
             description: "Cyber-porcelain Eve dancing in Molten Amber volumetric void".into(),
             hero_model: "eve".into(),
             anim: "blendspace".into(),
-            hero_material: "cyber_porcelain".into(),
+            hero_material: "native_cinema".into(),
             arch_style: "void".into(),
             accent_color: [1.0, 0.48, 0.10],
             camera_mode: "void_wide".into(),
@@ -312,6 +312,6 @@ mod tests {
         assert_eq!(first.camera.mode, "void_wide");
         let second = cache.pop_instant(Mood::Melancholic);
         assert_eq!(second.hero.model, "eve");
-        assert_eq!(second.camera.mode, "void_portrait");
+        assert_eq!(second.camera.mode, "void_sculpture_3q");
     }
 }

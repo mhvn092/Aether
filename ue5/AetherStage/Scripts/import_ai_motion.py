@@ -135,6 +135,40 @@ def _median(vals):
     return s[n // 2] if n % 2 else 0.5 * (s[n // 2 - 1] + s[n // 2])
 
 
+# Exact rest bend-plane normals in UE component space (cross(upper, lower) in natural bend direction)
+ELBOW_KNEE_TWIST = {
+    "LeftArm": (18, 20, (0.0, 0.0, 1.0)),      # elbow bends forward (+Y); (+X) x (+Y) = +Z
+    "RightArm": (19, 21, (0.0, 0.0, -1.0)),    # elbow bends forward (+Y); (-X) x (+Y) = -Z
+    "LeftUpLeg": (4, 7, (1.0, 0.0, 0.0)),      # knee bends backward (-Y); (-Z) x (-Y) = +X
+    "RightUpLeg": (5, 8, (1.0, 0.0, 0.0)),
+}
+
+
+def _apply_bend_plane_twist(bd, d_tgt, v_lo, n_rest):
+    l_lo = v_len(v_lo)
+    if l_lo < 1e-4:
+        return bd
+    d_lo = v_norm(v_lo)
+    n_tgt = v_cross(d_tgt, d_lo)
+    sin_bend = v_len(n_tgt)
+    if sin_bend < 0.16:
+        return bd
+    n_tgt = (n_tgt[0] / sin_bend, n_tgt[1] / sin_bend, n_tgt[2] / sin_bend)
+    n_inh = q_rot(bd, n_rest)
+    # Project both normals onto the plane perpendicular to bone axis d_tgt
+    dot_t = v_dot(n_tgt, d_tgt)
+    nt = v_norm((n_tgt[0] - d_tgt[0]*dot_t, n_tgt[1] - d_tgt[1]*dot_t, n_tgt[2] - d_tgt[2]*dot_t))
+    dot_i = v_dot(n_inh, d_tgt)
+    ni = v_norm((n_inh[0] - d_tgt[0]*dot_i, n_inh[1] - d_tgt[1]*dot_i, n_inh[2] - d_tgt[2]*dot_i))
+    cos_a = max(-1.0, min(1.0, v_dot(ni, nt)))
+    sin_a = v_dot(v_cross(ni, nt), d_tgt)
+    twist = math.atan2(sin_a, cos_a)
+    # Clamp max twist correction to +/-110 deg and blend smoothly with bend angle
+    weight = min(1.0, (sin_bend - 0.16) / 0.28)
+    twist = max(-1.92, min(1.92, twist)) * weight
+    return q_mul(q_from_axis_angle(d_tgt, twist), bd)
+
+
 def solve_clip(raw_joints, ref_pose, ref_local_t, mood):
     pts_ue = hml_to_ue(raw_joints)
     nframes = len(pts_ue)
@@ -179,6 +213,10 @@ def solve_clip(raw_joints, ref_pose, ref_local_t, mood):
                 breath = math.sin(f * (2.0 * math.pi / 95.0)) * 0.022
                 ld = q_mul(q_from_axis_angle(left, breath), ld)
             bd = q_mul(ld, pd)
+            if bone in ELBOW_KNEE_TWIST:
+                mid_i, end_i, n_rest = ELBOW_KNEE_TWIST[bone]
+                v_lo = v_sub(tuple(p[end_i]), tuple(p[mid_i]))
+                bd = _apply_bend_plane_twist(bd, d_tgt, v_lo, n_rest)
             q_delta[bone] = bd
             q_comp[bone] = q_mul(bd, rest_q[bone])
 
@@ -204,16 +242,21 @@ def solve_clip(raw_joints, ref_pose, ref_local_t, mood):
         for b, par in parent_lookup.items():
             rot_keys[b].append(q_mul(q_conj(q_comp[par]), q_comp[b]))
 
-    # Add gentle relaxed finger curls (keeps rest pose on hands & toes)
+    # Add natural inward finger curls (measured: -local X curls fingers DOWN toward palm -Z_world)
     for b in ref_pose:
         if b in rot_keys and len(rot_keys[b]) == nframes:
             continue
         is_finger = ("HandIndex" in b or "HandMiddle" in b or "HandRing" in b or "HandPinky" in b) and b[-1] in "123"
         is_thumb = "HandThumb" in b and b[-1] in "23"
-        if is_finger or is_thumb:
-            amt = curl_rad * (0.55 if is_thumb else (0.75 if b.endswith("1") else 1.0))
+        if is_finger:
+            amt = curl_rad * (0.70 if b.endswith("1") else (0.95 if b.endswith("2") else 0.75))
+            q_curl = q_from_axis_angle((-1.0, 0.0, 0.0), amt)
+            lt_q = q_mul(q_norm(ref_pose[b]["local_q"]), q_curl)
+            rot_keys[b] = [lt_q] * nframes
+        elif is_thumb:
+            amt = curl_rad * 0.42
             sign = 1.0 if b.startswith("Left") else -1.0
-            q_curl = q_from_axis_angle((0.0, 0.0, 1.0), amt * sign)
+            q_curl = q_from_axis_angle((-1.0, 0.25 * sign, 0.0), amt)
             lt_q = q_mul(q_norm(ref_pose[b]["local_q"]), q_curl)
             rot_keys[b] = [lt_q] * nframes
         else:

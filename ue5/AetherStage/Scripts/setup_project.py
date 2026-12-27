@@ -321,6 +321,18 @@ def build_stage_level(bs_asset):
             r_smc.set_material(0, ring_mi)
         ring.set_actor_hidden_in_game(True)
 
+    # 5b. Flowing backlit silk cape attached in scene_builder.py to Eve's Spine2 (saved so -game finds it!)
+    cape_mesh = unreal.load_asset("/Game/Meshes/SM_AetherSilkCape")
+    cloth_mat = unreal.load_asset("/Game/Materials/M_AetherSilkCloth")
+    if cape_mesh:
+        cloth = spawn_actor(unreal.StaticMeshActor, "AetherCloth", unreal.Vector(0, -10, 120), unreal.Rotator(0, 0, 0), unreal.Vector(1.0, 1.0, 1.0))
+        c_smc = cloth.static_mesh_component
+        set_prop(c_smc, "mobility", unreal.ComponentMobility.MOVABLE)
+        set_prop(c_smc, "cast_shadow", True)
+        c_smc.set_static_mesh(cape_mesh)
+        if cloth_mat:
+            c_smc.set_material(0, cloth_mat)
+
     # 6. Soft Gaussian Bokeh Micro-Dust Field
     dust_mesh = unreal.load_asset("/Game/Meshes/SM_VolumetricDust")
     dust_mat = unreal.load_asset("/Game/Materials/M_AetherDust")
@@ -397,8 +409,68 @@ def build_stage_level(bs_asset):
     unreal.log("AETHER: Saved v6.2 pure-void Eve + BlendSpace /Game/Maps/AetherStage cleanly.")
 
 
+def build_silk_cloth_material():
+    """Backlit translucent two-sided silk shader with smooth WPO fan-out, back arch & audio-reactive wind."""
+    mat = create_or_replace_asset("/Game/Materials", "M_AetherSilkCloth", unreal.Material, unreal.MaterialFactoryNew())
+    set_prop(mat, "two_sided", True)
+    set_prop(mat, "shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
+
+    cloth_col = vec_param(mat, "ClothColor", 0.05, 0.07, 0.14, -500, -260)
+    MEL.connect_material_property(cloth_col, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    sss_mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -240, -140)
+    sss_gain = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -460, -80)
+    set_prop(sss_gain, "r", 0.30)
+    MEL.connect_material_expressions(cloth_col, "RGB", sss_mul, "A")
+    MEL.connect_material_expressions(sss_gain, "", sss_mul, "B")
+    MEL.connect_material_property(sss_mul, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+
+    r_p = scalar_param(mat, "Roughness", 0.48, -240, 20)
+    m_p = scalar_param(mat, "Metallic", 0.24, -240, 120)
+    MEL.connect_material_property(r_p, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    MEL.connect_material_property(m_p, "", unreal.MaterialProperty.MP_METALLIC)
+
+    # Pin shoulders (V=0 -> 0) and drape downward with silk pleat folds & wind ripple
+    t_p = scalar_param(mat, "ClothTime", 0.0, -760, 320)
+    w_p = scalar_param(mat, "WindStrength", 1.0, -760, 420)
+    uv = MEL.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -760, 220)
+    custom = MEL.create_material_expression(mat, unreal.MaterialExpressionCustom, -420, 300)
+    set_prop(custom, "output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    set_prop(
+        custom,
+        "code",
+        "float u = UV.x - 0.5;\n"
+        "float v = saturate(UV.y);\n"
+        "float pin = v * v;\n"
+        "float flare_x = u * (-18.0 + v * 58.0);\n"
+        "float pleats = sin(u * 25.13) * 3.8 * (0.35 + 0.65 * v);\n"
+        "float arch_y = -(2.0 + 18.0 * v + 10.0 * sin(v * 3.14159)) * (0.65 + 0.35 * Wind);\n"
+        "float w1 = sin(UV.x * 6.0 + v * 6.2 - T * 2.3) * 9.5;\n"
+        "float w2 = sin(UV.x * 11.3 - v * 4.6 - T * 1.6) * 4.2;\n"
+        "float ripple_y = (w1 + w2) * pin * Wind + pleats;\n"
+        "float ripple_x = cos(v * 4.8 - T * 1.8 + UV.x * 3.2) * 5.0 * pin * Wind;\n"
+        "float lift_z = abs(w1) * 0.25 * pin * Wind;\n"
+        "return float3(flare_x + ripple_x, arch_y + ripple_y, lift_z);",
+    )
+    in_uv = unreal.CustomInput()
+    in_uv.set_editor_property("input_name", "UV")
+    in_t = unreal.CustomInput()
+    in_t.set_editor_property("input_name", "T")
+    in_w = unreal.CustomInput()
+    in_w.set_editor_property("input_name", "Wind")
+    set_prop(custom, "inputs", [in_uv, in_t, in_w])
+    MEL.connect_material_expressions(uv, "", custom, "UV")
+    MEL.connect_material_expressions(t_p, "", custom, "T")
+    MEL.connect_material_expressions(w_p, "", custom, "Wind")
+    MEL.connect_material_property(custom, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+
+    MEL.recompile_material(mat)
+    EAL.save_asset("/Game/Materials/M_AetherSilkCloth")
+    unreal.log("AETHER: Built /Game/Materials/M_AetherSilkCloth cleanly.")
+
+
 def main():
     build_eve_material()
+    build_silk_cloth_material()
     bs = build_performance_blendspace()
     build_stage_level(bs)
     unreal.log("AETHER: Setup complete!")

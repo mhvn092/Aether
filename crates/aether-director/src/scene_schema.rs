@@ -254,7 +254,7 @@ pub fn build_blueprint_from_cue(cue: &DirectorCue) -> AetherSceneBlueprint {
     };
     let arch_style = if cue.arch_style.trim().eq_ignore_ascii_case("eclipse_ring") { "eclipse_ring" } else { "void" };
     let cam_mode = match cue.camera_mode.trim().to_ascii_lowercase().as_str() {
-        "void_portrait" | "void_low_dolly" | "void_orbit" | "void_wide" => cue.camera_mode.trim().to_ascii_lowercase(),
+        "void_portrait" | "void_sculpture_3q" | "void_low_dolly" | "void_orbit" | "void_wide" => cue.camera_mode.trim().to_ascii_lowercase(),
         _ => "void_wide".into(),
     };
     let neutral = [0.92, 0.95, 1.0];

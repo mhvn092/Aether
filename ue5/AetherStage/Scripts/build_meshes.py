@@ -202,6 +202,31 @@ def build_volumetric_dust():
     )
 
 
+def build_silk_cape():
+    """High-density 20x28 subdivided vertical sheet hanging from Z=0 (collar) to Z=-124 (hem).
+    Nanite is OFF so M_AetherSilkCloth WPO fans, arches, and ripples the trailing silk smoothly."""
+    dm = unreal.DynamicMesh()
+    po = unreal.GeometryScriptPrimitiveOptions()
+    # Center at Z=-62 so top edge (V=0 or V=1) sits cleanly at local origin Z=0 behind shoulders.
+    PRIM.append_rectangle_xy(
+        dm,
+        po,
+        _tf((0.0, 0.0, -62.0), rot=(90.0, 0.0, 0.0)),
+        dimension_x=44.0,
+        dimension_y=124.0,
+        steps_width=20,
+        steps_height=28,
+    )
+    return _finalize_mesh(
+        dm,
+        "/Game/Meshes/SM_AetherSilkCape",
+        uv_scale=1.0,
+        bevel_cm=0.0,
+        enable_nanite=False,
+        recompute_uvs=False,
+    )
+
+
 def build_all_meshes():
     EAL.make_directory("/Game/Meshes")
     build_foreground_pier()
@@ -211,4 +236,9 @@ def build_all_meshes():
     build_brutalist_column()
     build_obsidian_shard()
     build_volumetric_dust()
-    unreal.log("AETHER MESH: Built all 7 v6 Nanite architectural & dust meshes.")
+    build_silk_cape()
+    unreal.log("AETHER MESH: Built all 8 v7 meshes (including SM_AetherSilkCape).")
+
+
+if __name__ == "__main__":
+    build_all_meshes()

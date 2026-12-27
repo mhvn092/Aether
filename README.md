@@ -2,6 +2,14 @@
 
 Standalone **Unreal Engine 5.8** (`-game`, no Editor UI) driven at 60 Hz by `aether-audio` + `aether-director`, now powered by **locally AI-generated 3D choreography (`MoMask`)** and an optional **video-to-mocap pipeline** retargeted analytically onto `Eve_Skeleton`.
 
+## What Changed in v7.1 (Hands, Full Color & Facial-Morph Readiness)
+- **Fixed Inverted Hands & Elbow/Knee Twist (`import_ai_motion.py`):**
+  - Replaced sideways Z-axis finger splay with Eve's exact measured inward curl axis (`-local X`), curling fingers cleanly toward the palm with relaxed thumb opposition (verified in `captures/ue5_v71_closeup.png`).
+  - Added analytic elbow & knee bend-plane twist alignment (`ELBOW_KNEE_TWIST`) so arms, wrists, and knees track naturally without 180° flips.
+- **Full Color Restored (`native_cinema` default):** Switched `scene_builder.py` and `crates/aether-director/src/show_director.rs` to full-color `native_cinema` (`DesaturateAmt=0.0`, `TintBlend=0.0`, `AlbedoGain=1.25`, warm subsurface skin scatter).
+- **Auto ARKit / MetaHuman Facial Morph Driver (`aether_live.py`):** `drive_facial_morphs(...)` auto-detects morph targets and drives blinking (`eyeBlinkLeft/Right`), singing/breathing jaw (`jawOpen`), and mood brow/mouth expressions (`browInnerUp`, `mouthSmileLeft/Right`) when you drop in a MetaHuman or ARKit-blendshape FBX into `ImportHeroes/`.
+- **Honest note on Mixamo `Eve.fbx`:** `Eve.fbx` contains **0 facial bones and 0 morph targets**, so facial animation literally cannot run on Eve without swapping in a MetaHuman/rigged face. Similarly, our experimental procedural flat-sheet cape (`SM_AetherSilkCape`) is left **off by default** (`"cloth": False`) because without real UE5 Editor Chaos Cloth paint weights & body collision capsules it reads like a floating panel behind her when she walks/leans.
+
 ## What Changed in v7.0 (Replacing Generic Mixamo Loops)
 - **Local Text-to-Motion AI (`MoMask` / HumanML3D):** `scripts/generate_ai_motions.py` runs completely offline in `.venv-motion` (`tools/momask`, CLIP `ViT-B/32`, RVQ + Mask + Residual Transformers) and synthesizes **18 bespoke emotion-mapped 3D performances** (3 per mood: `MELANCHOLIC`, `ETHEREAL`, `TENSION`, `HYPNOTIC`, `EUPHORIC`, `AGGRESSIVE`) in ~7 seconds on CPU.
   - Cubic-spline resampled `20 -> 30 FPS`, Savitzky-Golay smoothed, seamlessly loop-closed, and stage-centered so Eve never walks out of the hero spotlight.
