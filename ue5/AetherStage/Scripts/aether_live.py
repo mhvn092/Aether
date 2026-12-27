@@ -18,23 +18,25 @@ if SCRIPTS_DIR not in sys.path:
 
 import scene_builder
 
-# Curated 18-clip real Mixamo mocap playlists per mood/section (direct AnimSequence playback)
+# Bespoke AI-generated choreography playlists (/Game/Anims/EveAI/*) per mood/section.
+# Falls back to /Game/Anims/EveNative/* only if an AI clip is missing.
 MOOD_CLIPS = {
-    "MELANCHOLIC": ["Sad_Idle", "Praying_4", "Praying_2", "Defeat"],
-    "ETHEREAL": ["Magic_Heal", "Praying_2", "Sad_Idle"],
-    "TENSION": ["Spell_Casting", "Agony", "Standing_2H_Magic_Area_Attack_02"],
-    "EUPHORIC": ["House_Dancing", "House_Dancing_2", "Rumba_Dancing", "Victory"],
-    "HYPNOTIC": ["House_Dancing_2", "Hip_Hop_Dancing_15", "Rumba_Dancing"],
-    "AGGRESSIVE": ["Roar", "Standing_2H_Magic_Area_Attack_02", "Breakdance_Uprock"],
+    "MELANCHOLIC": ["melancholic_01", "melancholic_02", "melancholic_03"],
+    "ETHEREAL": ["ethereal_01", "ethereal_02", "ethereal_03"],
+    "TENSION": ["tension_01", "tension_02", "tension_03"],
+    "EUPHORIC": ["euphoric_01", "euphoric_02", "euphoric_03"],
+    "HYPNOTIC": ["hypnotic_01", "hypnotic_02", "hypnotic_03"],
+    "AGGRESSIVE": ["aggressive_01", "aggressive_02", "aggressive_03"],
 }
 
-# Committed bar-locked cinema camera table calibrated for ~3.2m Eve (head never cropped):
+# Committed bar-locked cinema camera table framed for full-body sculptural choreography (~3.2m Eve).
 # mode -> (focal_mm, aperture, dist_start_m, dist_end_m, z_start_m, z_end_m, orbit_start_deg, orbit_end_deg, aim_z_m, phrase_bars)
 CAMERA_MODES = {
-    "void_wide": (24.0, 3.2, 8.8, 7.6, 0.95, 1.15, -6.0, 6.0, 1.55, 16),
-    "void_portrait": (50.0, 2.0, 5.4, 4.7, 2.05, 2.15, 8.0, 18.0, 2.30, 16),
-    "void_low_dolly": (22.0, 2.8, 9.2, 6.8, 0.55, 0.90, 0.0, 0.0, 1.65, 16),
-    "void_orbit": (28.0, 2.8, 7.8, 7.2, 1.25, 1.45, -24.0, 24.0, 1.65, 16),
+    "void_wide": (24.0, 3.2, 8.8, 7.6, 0.95, 1.15, -10.0, 10.0, 1.55, 16),
+    "void_sculpture_3q": (32.0, 2.4, 7.2, 6.4, 1.10, 1.30, 22.0, 36.0, 1.55, 16),
+    "void_portrait": (32.0, 2.4, 7.2, 6.4, 1.10, 1.30, 22.0, 36.0, 1.55, 16),
+    "void_low_dolly": (22.0, 2.8, 9.2, 6.8, 0.55, 0.90, -4.0, 4.0, 1.60, 16),
+    "void_orbit": (28.0, 2.8, 7.8, 7.2, 1.20, 1.40, -28.0, 28.0, 1.60, 16),
 }
 
 _STATE = {
@@ -125,14 +127,18 @@ def apply_floor_ripples(ctx, ripples):
 def apply_mocap_clip(skc, clip_name, play_rate):
     if not skc or not clip_name:
         return False
-    clip = unreal.load_asset(f"/Game/Anims/EveNative/{clip_name}") or unreal.load_asset(f"/Game/Anims/Mixamo/{clip_name}")
+    clip = (
+        unreal.load_asset(f"/Game/Anims/EveAI/{clip_name}")
+        or unreal.load_asset(f"/Game/Anims/EveNative/{clip_name}")
+        or unreal.load_asset(f"/Game/Anims/Mixamo/{clip_name}")
+    )
     if not clip:
         return False
     skc.set_animation_mode(unreal.AnimationMode.ANIMATION_SINGLE_NODE)
     skc.play_animation(clip, True)
     skc.set_play_rate(float(play_rate))
     _STATE["cur_clip"] = clip_name
-    unreal.log(f"AETHER LIVE: Switched mocap -> {clip_name} (rate={play_rate:.2f})")
+    unreal.log(f"AETHER LIVE: Switched choreography -> {clip_name} (rate={play_rate:.2f})")
     return True
 
 

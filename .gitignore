@@ -43,6 +43,10 @@ cache/
 
 # UE5 binary assets & generated textures/screenshots
 captures/
+tools/momask/
+.venv-motion/
+motion_data/
+motion_videos/
 ue5/AetherStage/SourceTextures/
 ue5/AetherStage/Content/*
 !ue5/AetherStage/Content/Python/

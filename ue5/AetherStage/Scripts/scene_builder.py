@@ -153,12 +153,13 @@ def apply_hero(world, hero_spec):
     )
     hero.set_actor_scale3d(unreal.Vector(uniform_sc, uniform_sc, uniform_sc))
 
-    # Bind native-skeleton Mixamo AnimSequence directly (anatomically exact neck/shoulders/hands)
-    anim_req = str(hero_spec.get("anim", "Praying_4")).strip()
+    # Prefer bespoke AI-generated / video-to-mocap choreography (/Game/Anims/EveAI/*) first
+    anim_req = str(hero_spec.get("anim", "melancholic_01")).strip()
     if anim_req.lower() in ("", "blendspace", "auto", "idle"):
-        anim_req = "Praying_4"
+        anim_req = "melancholic_01"
     clip = (
-        unreal.load_asset(f"{ANIM_DIR}/{anim_req}")
+        unreal.load_asset(f"/Game/Anims/EveAI/{anim_req}")
+        or unreal.load_asset(f"{ANIM_DIR}/{anim_req}")
         or unreal.load_asset(f"{ANIM_DIR}/Praying_4")
         or unreal.load_asset(f"/Game/Anims/Mixamo/{anim_req}")
     )
@@ -166,7 +167,7 @@ def apply_hero(world, hero_spec):
     if clip:
         skc.play_animation(clip, True)
         skc.set_play_rate(max(0.45, min(1.25, float(hero_spec.get("anim_speed", 0.85)))))
-        unreal.log(f"AETHER HERO: Playing native-skeleton mocap '{anim_req}' on {mesh_path}")
+        unreal.log(f"AETHER HERO: Playing choreography '{clip.get_path_name()}' on {mesh_path}")
     return hero, skc, hero_dmi, False, target_h
 
 
